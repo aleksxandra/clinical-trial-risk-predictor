@@ -1,0 +1,22 @@
+# data & artifacts (reproducible via CLI, never committed)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+
+# python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# notebooks / OS / editors
+.ipynb_checkpoints/
+.DS_Store
+.idea/
+.vscode/
