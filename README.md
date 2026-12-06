@@ -188,3 +188,60 @@ Validation period (registered in 2015, n = 2,879, base rate 21.4%), 95% bootstra
 
 The 10% of trials ranked riskiest are terminated or withdrawn 1.7 times as often as the average
 trial (37% vs 21%). The model is well calibrated out of the box (slope 1.00, ECE 0.018).
+
+## Final model and one-time test evaluation
+
+`ctrp final --snapshot-date 2026-12-06`. Every choice was fixed before the test period was read:
+model family and hyperparameters by mean CV PR-AUC on the training folds, the calibration
+method on the validation period. The CLI refuses to run a second time without `--force`.
+
+**Model selection (expanding-window CV on train, mean ± sd over 3 folds):**
+
+| Model | ROC-AUC | PR-AUC | Brier |
+|---|---|---|---|
+| Logistic regression (C=0.003) | 0.648 ± 0.006 | **0.320 ± 0.023** | 0.1550 |
+| LightGBM (best of 20 random configurations) | 0.653 ± 0.009 | 0.314 ± 0.038 | 0.1548 |
+
+The pre-registered rule (highest mean CV PR-AUC) selected **logistic regression**. LightGBM
+scored slightly higher on the validation year (ROC-AUC 0.670 vs 0.660, PR-AUC 0.329 vs 0.322),
+but it was less stable across folds and the difference lies well inside the uncertainty. With a
+weak signal and ~21k training trials, the simpler model is the defensible choice. LightGBM was
+not evaluated on the test set, so the test result is not a best-of-two pick.
+
+**Calibration (validation period, scored out-of-fold with 5-fold CV inside 2015):**
+
+| Method | Brier | ECE | Calibration slope | PR-AUC |
+|---|---|---|---|---|
+| None | 0.1601 | 0.018 | 1.00 | 0.322 |
+| Sigmoid (Platt) | 0.1601 | 0.018 | 0.99 | 0.321 |
+| Isotonic | 0.1604 | 0.010 | 0.81 | 0.309 |
+
+No method improved the Brier score, so **no recalibration** is applied. Isotonic lowered ECE but
+made predictions over-confident (slope 0.81) and lost ranking quality. Scoring out-of-fold matters:
+fitted and scored on the same rows, isotonic regression would always look best.
+
+**Test period (registered 2017-2019, n = 4,746, base rate 22.8%), 95% bootstrap CI:**
+
+| Model | ROC-AUC | PR-AUC | Brier | Precision @ top 10% |
+|---|---|---|---|---|
+| Prior (base rate) | 0.500 | 0.228 [0.217-0.240] | 0.1767 | 0.246 |
+| **Logistic regression** | **0.620 [0.599-0.639]** | **0.318 [0.292-0.344]** | **0.1712** | **0.379** |
+
+![ROC curve](assets/roc_test.png) ![Precision-recall curve](assets/pr_test.png)
+![Calibration](assets/calibration_test.png)
+
+**Reading the test result:**
+
+- **Useful but modest signal.** The 10% of trials ranked riskiest are terminated or withdrawn
+  1.7 times as often as the average trial (37.9% vs 22.8%), and PR-AUC is 1.4 times the base
+  rate. That supports risk-based prioritisation (e.g. closer feasibility review), not decisions
+  about individual trials.
+- **Discrimination dropped from validation to test** (ROC-AUC 0.660 to 0.620). Part of this
+  is expected drift over 2-4 years. Part is the right-censoring shift: test-period trials still
+  running in 2026 are missing, which changes the case mix.
+- **Systematic under-prediction on the test set.** The mean prediction is 20.3% against an
+  observed 22.8%, almost every calibration bin lies above the diagonal, and the calibration slope
+  is 0.76. The model learned the training base rate (20.2%), while the test base rate is higher
+  (largely the censoring effect). In production this calls for periodic recalibration on the
+  most recent resolved trials. This was diagnosed after the test evaluation and deliberately
+  **not** corrected on the test set.

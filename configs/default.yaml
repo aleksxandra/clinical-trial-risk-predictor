@@ -36,6 +36,13 @@ modeling:
   # Model selection metric (computed on the CV folds only; validation/test are not used).
   selection_metric: pr_auc
   bootstrap_samples: 500
+  # LightGBM random search, evaluated on the same expanding-window folds.
+  lgbm_n_iter: 20
+  # Calibration methods compared with K-fold CV inside the validation period.
+  calibration_methods: [none, sigmoid, isotonic]
+  calibration_cv_folds: 5
+  # A more complex calibration must beat a simpler one by more than this Brier margin.
+  calibration_min_brier_gain: 0.0005
 
 features:
   # Pseudo-count pulling a sponsor's termination rate towards the point-in-time global rate.

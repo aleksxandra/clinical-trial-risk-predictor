@@ -19,6 +19,8 @@ from ctrp.data.parse import parse_label_timings, parse_studies
 from ctrp.features.build import build_feature_table, build_history_table
 from ctrp.features.registry import FEATURE_GROUPS
 from ctrp.labeling.cohort import cohort_query, select_cohort
+from ctrp.modeling.final import evaluate_on_test, select_and_calibrate
+from ctrp.modeling.plots import plot_calibration, plot_pr, plot_roc
 from ctrp.modeling.train import run_baselines
 
 app = typer.Typer(add_completion=False, help="clinical-trial-risk-predictor")
@@ -157,7 +159,6 @@ def baseline(
         )
 
     target_dir = out_dir or cfg.paths.models_dir
-    target_dir.mkdir(parents=True, exist_ok=True)
     report = {
         "snapshot_date": snapshot_date,
         "selected": result["selected"],
@@ -170,6 +171,149 @@ def baseline(
     report_path.write_text(json.dumps(report, indent=2))
     joblib.dump(result["models"], target_dir / f"baseline_{snapshot_date}.joblib")
     typer.echo(f"\nSaved {report_path}")
+
+
+def _fmt(m: dict) -> str:
+    ci = m.get("ci95")
+    roc = f"ROC-AUC {m['roc_auc']:.3f}"
+    pr = f"PR-AUC {m['pr_auc']:.3f}"
+    if ci:
+        roc += f" [{ci['roc_auc'][0]:.3f}-{ci['roc_auc'][1]:.3f}]"
+        pr += f" [{ci['pr_auc'][0]:.3f}-{ci['pr_auc'][1]:.3f}]"
+    slope = m["calibration_slope"]
+    return (
+        f"{roc}  {pr}  Brier {m['brier']:.4f}  ECE {m['ece']:.3f}  "
+        f"slope {slope:.2f}  P@10% {m['precision_at_10pct']:.3f}"
+    )
+
+
+def _jsonable(obj):
+    if isinstance(obj, dict):
+        return {k: _jsonable(v) for k, v in obj.items()}
+    if isinstance(obj, list | tuple):
+        return [_jsonable(v) for v in obj]
+    if isinstance(obj, float | int | str | bool) or obj is None:
+        return obj
+    if hasattr(obj, "item"):
+        return obj.item()
+    return str(obj)
+
+
+def _write_figures(preds_path: Path, assets_dir: Path) -> list[Path]:
+    """Figures from saved test predictions (no model is refitted, nothing is selected)."""
+    preds = pd.read_parquet(preds_path)
+    family_label = preds["family_label"].iloc[0]
+    method = preds["calibration_method"].iloc[0]
+    final_label = (
+        f"{family_label} (no recalibration)"
+        if method == "none"
+        else f"{family_label} + {method} calibration"
+    )
+    y = preds["y"].to_numpy()
+    subtitle = f"Test period (registered 2017-2019), n = {len(preds)}"
+    curves = {"final": (final_label, preds["final"].to_numpy())}
+    if family_label != "Logistic regression":
+        curves["logreg"] = ("Logistic regression", preds["logreg"].to_numpy())
+    calibration_curves = (
+        dict(curves)
+        if method == "none"
+        else {
+            "uncalibrated": (f"{family_label}, uncalibrated", preds["uncalibrated"].to_numpy()),
+            "final": (final_label, preds["final"].to_numpy()),
+        }
+    )
+    return [
+        plot_roc(y, curves, assets_dir / "roc_test.png", subtitle),
+        plot_pr(y, curves, assets_dir / "pr_test.png", subtitle),
+        plot_calibration(y, calibration_curves, assets_dir / "calibration_test.png", subtitle),
+    ]
+
+
+@app.command()
+def plots(
+    snapshot_date: Annotated[str, typer.Option(help="Snapshot date of a finished `final` run.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    out_dir: Annotated[Path | None, typer.Option(help="Override the models directory.")] = None,
+    assets_dir: Annotated[Path, typer.Option(help="Where to write figures.")] = Path("assets"),
+) -> None:
+    """Redraw the test figures from saved predictions (does not re-evaluate anything)."""
+    cfg = load_config(config)
+    preds_path = (
+        out_dir or cfg.paths.models_dir
+    ) / f"final_{snapshot_date}_test_predictions.parquet"
+    for path in _write_figures(preds_path, assets_dir):
+        typer.echo(f"Wrote {path}")
+
+
+@app.command()
+def final(
+    snapshot_date: Annotated[str, typer.Option(help="Snapshot date of the built feature table.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    features_dir: Annotated[Path | None, typer.Option(help="Override the features dir.")] = None,
+    out_dir: Annotated[Path | None, typer.Option(help="Override the models directory.")] = None,
+    assets_dir: Annotated[Path, typer.Option(help="Where to write figures.")] = Path("assets"),
+    force: Annotated[
+        bool, typer.Option(help="Re-run although a test evaluation already exists.")
+    ] = False,
+) -> None:
+    """Tune LightGBM vs logistic regression (train CV), calibrate (validation), then evaluate
+    the selected model ONCE on the test period and write figures."""
+    cfg = load_config(config)
+    target_dir = out_dir or cfg.paths.models_dir
+    report_path = target_dir / f"final_{snapshot_date}.json"
+    if report_path.exists() and not force:
+        typer.echo(f"{report_path} exists: the test set was already used. Use --force to rerun.")
+        raise typer.Exit(code=1)
+
+    table = pd.read_parquet(
+        (features_dir or cfg.paths.processed_dir) / f"features_{snapshot_date}.parquet"
+    )
+    sel = select_and_calibrate(table, cfg, log=typer.echo)
+
+    typer.echo("\n== Expanding-window CV on train (mean +- sd) ==")
+    for name, cv in sel["cv"].items():
+        typer.echo(
+            f"{name:8s} ROC-AUC {cv['roc_auc_mean']:.3f}+-{cv['roc_auc_std']:.3f}  "
+            f"PR-AUC {cv['pr_auc_mean']:.3f}+-{cv['pr_auc_std']:.3f}  "
+            f"Brier {cv['brier_mean']:.4f}"
+        )
+    typer.echo(f"LightGBM best params: {sel['cv']['lgbm']['params']}")
+    typer.echo(f"\nSelected family: {sel['family']}")
+    typer.echo("\n== Validation, uncalibrated ==")
+    for name, m in sel["validation_uncalibrated"].items():
+        typer.echo(f"{name:8s} {_fmt(m)}")
+    typer.echo("\n== Calibration on validation (out-of-fold, 5-fold CV) ==")
+    for method, m in sel["calibration_oof"].items():
+        typer.echo(f"{method:8s} {_fmt(m)}")
+    typer.echo(f"Selected calibration: {sel['calibration_method']}")
+
+    res = evaluate_on_test(table, sel, cfg)
+    typer.echo(f"\n== TEST (registered 2017+, n={res['n_test']}), 95% bootstrap CI ==")
+    for name, m in res["metrics"].items():
+        typer.echo(f"{name:12s} {_fmt(m)}")
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    family_label = {"lgbm": "LightGBM", "logreg": "Logistic regression"}[sel["family"]]
+    method = sel["calibration_method"]
+    preds = pd.DataFrame({"y": res["y"], **res["predictions"]})
+    preds_path = target_dir / f"final_{snapshot_date}_test_predictions.parquet"
+    preds.assign(family_label=family_label, calibration_method=method).to_parquet(preds_path)
+    figures = _write_figures(preds_path, assets_dir)
+
+    report = {
+        "snapshot_date": snapshot_date,
+        **{k: sel[k] for k in ("n_train", "n_validation", "cv", "family", "calibration_method")},
+        "validation_uncalibrated": sel["validation_uncalibrated"],
+        "calibration_oof": sel["calibration_oof"],
+        "lgbm_leaderboard": sel["lgbm_leaderboard"].to_dict(orient="records"),
+        "n_test": res["n_test"],
+        "test": res["metrics"],
+    }
+    report_path.write_text(json.dumps(_jsonable(report), indent=2))
+    joblib.dump(
+        {"final": sel["final"], **sel["models"]}, target_dir / f"final_{snapshot_date}.joblib"
+    )
+    typer.echo(f"\nSaved {report_path} and figures: {[str(f) for f in figures]}")
 
 
 if __name__ == "__main__":

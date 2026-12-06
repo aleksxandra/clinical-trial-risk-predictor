@@ -14,6 +14,8 @@ dependencies = [
     "pyarrow>=15",
     "pyyaml>=6",
     "scikit-learn>=1.4",
+    "lightgbm>=4.3",
+    "matplotlib>=3.8",
     "typer>=0.12",
 ]
 

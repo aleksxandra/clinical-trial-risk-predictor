@@ -47,6 +47,10 @@ class ModelingConfig:
     logreg_c_grid: tuple[float, ...]
     selection_metric: str
     bootstrap_samples: int
+    lgbm_n_iter: int
+    calibration_methods: tuple[str, ...]
+    calibration_cv_folds: int
+    calibration_min_brier_gain: float
 
 
 @dataclass(frozen=True)
@@ -128,6 +132,10 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
             logreg_c_grid=tuple(float(c) for c in m["logreg_c_grid"]),
             selection_metric=str(m["selection_metric"]),
             bootstrap_samples=int(m["bootstrap_samples"]),
+            lgbm_n_iter=int(m["lgbm_n_iter"]),
+            calibration_methods=tuple(m["calibration_methods"]),
+            calibration_cv_folds=int(m["calibration_cv_folds"]),
+            calibration_min_brier_gain=float(m["calibration_min_brier_gain"]),
         ),
         api=ApiConfig(
             rate_per_minute=float(a["rate_per_minute"]),
