@@ -79,3 +79,18 @@ class PageCache:
             return json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             return None
+
+    def read_all_studies(self) -> list[dict[str, Any]]:
+        """All studies of a *complete* snapshot (raises if the download was not finished)."""
+        manifest = self.read_manifest()
+        if not manifest or not manifest.get("complete"):
+            raise FileNotFoundError(f"No complete snapshot in {self.dir}; run `ctrp fetch` first")
+        studies: list[dict[str, Any]] = []
+        for number in range(1, int(manifest["n_pages"]) + 1):
+            page = self.read_page(number)
+            if page is None:
+                raise FileNotFoundError(f"Missing or corrupt cached page {number} in {self.dir}")
+            studies.extend(page["studies"])
+        if len(studies) != manifest["n_records"]:
+            raise ValueError("Cached record count does not match the manifest")
+        return studies

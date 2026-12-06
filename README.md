@@ -108,3 +108,59 @@ Consequences and decisions:
   the label. `start_date` is used for cohort selection only.
 - **Residual risk:** the selection rule itself uses the current start date, which for a few
   trials may have been edited after registration. This cannot be checked without version history.
+
+## Time-based split
+
+The split key is `first_submit_date` (configured in `split` in `configs/default.yaml`):
+
+| Set | Registered | Trials | Positive | Rate |
+|---|---|---|---|---|
+| Train | 2005-2013 | 21,492 | 4,339 | 20.2% |
+| *gap* | 2014 | 2,757 | - | - |
+| Validation | 2015 | 2,879 | 617 | 21.4% |
+| *gap* | 2016 | 2,843 | - | - |
+| Test | 2017-2019 | 4,746 | 1,082 | 22.8% |
+
+107 trials registered before 2005 are not used.
+
+**Limitation of the gaps.** In a real deployment a model trained at time *t* only knows outcomes
+resolved before *t*. Here every label is taken from the 2026 snapshot. The median time from
+registration to the final outcome is 2.2-2.7 years (90th percentile 5.5-7 years), so the 3-year
+distance between the end of training and the start of the test period removes most, but not all,
+of this "labels from the future" effect: the slowest training trials resolved after 2017.
+The rise of the base rate from 20.2% (train) to 22.8% (test) is mainly the right-censoring
+effect described above and is reported, not corrected.
+
+## Features
+
+All features are built by `ctrp build` and validated against a whitelist
+(`src/ctrp/features/registry.py`); any forbidden or unregistered column raises `LeakageError`.
+
+| Group | Module | Count | Examples |
+|---|---|---|---|
+| Categorical | `structured.py` | 7 | phase, allocation, masking, sponsor class, sex |
+| Design and population | `structured.py` | 16 | number of arms/outcomes, placebo arm, DMC, age limits |
+| Intervention types | `structured.py` | 11 | multi-hot: drug, biological, device, ... |
+| Therapeutic area | `structured.py` | 17 | 15 top-level MeSH disease categories, none, count |
+| Eligibility statistics | `text.py` | 16 | number of inclusion/exclusion items, length, keyword flags (ECOG, biomarker, prior therapy, lab thresholds, pregnancy, ...) |
+| Eligibility semantics | `text.py` | 50 | TF-IDF (1-2 grams) + truncated SVD, fitted on training data only |
+| Sponsor track record | `historical.py` | 3 | prior resolved trials, prior terminated, smoothed termination rate |
+
+Decisions:
+
+- **Point-in-time sponsor history.** Another trial counts for a focal trial only if it was
+  registered **and** its outcome was known before the focal trial's `first_submit_date`. The
+  outcome date is the completion date rounded to the end of its month (or the last update for
+  withdrawn trials) and comes from a separate table that is never used as a feature. The
+  smoothing prior is the global termination rate, computed with the same point-in-time rule.
+- **No "number of prior trials" feature.** The history universe contains only trials that
+  later reached a final status, so such a count would depend on future outcomes.
+- **History universe is left-truncated:** only downloaded trials (Phase II/III, start
+  2005-2018) count, so sponsor history is thin in the early years.
+- **`is_fda_regulated_*` excluded.** These fields were introduced in 2017 (79% missing). Their
+  presence on older trials signals a post-registration record update.
+- **No date features** (registration year, start date): they encode the time trend and
+  right-censoring rather than trial risk.
+- **Leakage check on real data:** the strongest single feature on the training period
+  (`sponsor_term_rate_smoothed`) has a ROC-AUC of 0.58; no single feature is suspiciously
+  predictive.

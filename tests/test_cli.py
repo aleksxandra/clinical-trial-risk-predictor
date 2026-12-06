@@ -75,3 +75,31 @@ def test_counts_by_start_year_computes_rates_and_censoring_share(tmp_path):
     assert first["n_final"] == 80
     assert first["pct_terminated_or_withdrawn"] == 25.0
     assert first["pct_unfinished_of_all"] == 10.0
+
+
+@respx.mock
+def test_build_writes_feature_table_from_cached_snapshot(tmp_path):
+    import pandas as pd
+
+    from ctrp.features.registry import ALL_FEATURES
+
+    respx.get(URL).mock(
+        return_value=httpx.Response(200, json={"studies": fixture_studies(), "totalCount": 3})
+    )
+    raw, out = tmp_path / "raw", tmp_path / "processed"
+    common = ["--raw-dir", str(raw), "--snapshot-date", "2026-01-01"]
+    assert runner.invoke(app, ["fetch", *common]).exit_code == 0
+    result = runner.invoke(app, ["build", *common, "--out-dir", str(out)])
+    assert result.exit_code == 0, result.output
+    table = pd.read_parquet(out / "features_2026-01-01.parquet")
+    assert list(table.columns) == ["nct_id", "first_submit_date", "y_terminated", *ALL_FEATURES]
+    # all three fixtures are prospective registrations of 2013 starts
+    assert set(table["nct_id"]) == {"NCT01809964", "NCT01765114", "NCT01455922"}
+
+
+def test_build_without_snapshot_fails_clearly(tmp_path):
+    result = runner.invoke(
+        app, ["build", "--raw-dir", str(tmp_path), "--snapshot-date", "2026-01-01"]
+    )
+    assert result.exit_code != 0
+    assert isinstance(result.exception, FileNotFoundError)

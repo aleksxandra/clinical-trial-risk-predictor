@@ -7,10 +7,14 @@ import pytest
 
 from ctrp.data.parse import (
     FORBIDDEN_API_FIELDS,
+    LABEL_TIMING_COLUMNS,
     PARSED_COLUMNS,
+    end_of_period,
     normalize_phase,
     parse_age_years,
     parse_date,
+    parse_label_timing,
+    parse_label_timings,
     parse_studies,
     parse_study,
 )
@@ -190,3 +194,41 @@ def test_parse_studies_returns_fixed_schema_dataframe():
 
 def test_parse_studies_empty_input_keeps_schema():
     assert list(parse_studies([]).columns) == PARSED_COLUMNS
+
+
+# ---- label timing (separate table, history computation only) ------------------------------
+@pytest.mark.parametrize(
+    ("value", "precision", "expected"),
+    [
+        (dt.date(2015, 3, 1), "month", dt.date(2015, 3, 31)),
+        (dt.date(2016, 2, 1), "month", dt.date(2016, 2, 29)),
+        (dt.date(2015, 12, 1), "month", dt.date(2015, 12, 31)),
+        (dt.date(2015, 1, 1), "year", dt.date(2015, 12, 31)),
+        (dt.date(2015, 3, 17), "day", dt.date(2015, 3, 17)),
+        (None, None, None),
+    ],
+)
+def test_end_of_period_is_conservative(value, precision, expected):
+    assert end_of_period(value, precision) == expected
+
+
+def test_label_timing_uses_completion_date_end_of_month():
+    timing = parse_label_timing(load("terminated"))  # completionDate "2014-08"
+    assert timing == {"nct_id": "NCT01765114", "outcome_known_date": dt.date(2014, 8, 31)}
+
+
+def test_label_timing_falls_back_to_last_update():
+    study = {
+        "protocolSection": {
+            "identificationModule": {"nctId": "NCT1"},
+            "statusModule": {"lastUpdatePostDateStruct": {"date": "2013-05-07"}},
+        }
+    }
+    assert parse_label_timing(study)["outcome_known_date"] == dt.date(2013, 5, 7)
+
+
+def test_label_timings_dataframe():
+    df = parse_label_timings([load("completed"), load("withdrawn")])
+    assert list(df.columns) == LABEL_TIMING_COLUMNS
+    assert pd.api.types.is_datetime64_any_dtype(df["outcome_known_date"])
+    assert df["outcome_known_date"].notna().all()

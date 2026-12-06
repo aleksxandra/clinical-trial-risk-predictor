@@ -153,3 +153,24 @@ def test_config_rejects_overlapping_target_statuses(tmp_path):
     bad.write_text(text)
     with pytest.raises(ValueError, match="both positive and negative"):
         load_config(bad)
+
+
+def test_split_periods_from_config():
+    periods = CFG.split.periods()
+    assert periods["train"] == (dt.date(2005, 1, 1), dt.date(2013, 12, 31))
+    assert periods["validation"] == (dt.date(2015, 1, 1), dt.date(2015, 12, 31))
+    assert periods["test"][0] == dt.date(2017, 1, 1)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("validation: [2015-01-01, 2015-12-31]", "validation: [2013-06-01, 2015-12-31]"),
+        ("test: [2017-01-01, 2019-12-31]", "test: [2017-01-01, 2016-12-31]"),
+    ],
+)
+def test_config_rejects_overlapping_or_inverted_split(tmp_path, old, new):
+    path = tmp_path / "c.yaml"
+    path.write_text(Path("configs/default.yaml").read_text().replace(old, new))
+    with pytest.raises(ValueError):
+        load_config(path)

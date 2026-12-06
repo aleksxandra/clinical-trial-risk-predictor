@@ -53,3 +53,28 @@ def test_manifest_roundtrip(tmp_path):
     assert cache.read_manifest() is None
     cache.write_manifest({"n_records": 3})
     assert json.loads(cache.manifest_path.read_text()) == {"n_records": 3}
+
+
+def test_read_all_studies_requires_complete_manifest(tmp_path):
+    import pytest
+
+    cache = PageCache(tmp_path, "2026-01-01", PARAMS)
+    cache.write_page(1, {"studies": [{"a": 1}]})
+    with pytest.raises(FileNotFoundError):
+        cache.read_all_studies()
+    cache.write_page(2, {"studies": [{"a": 2}]})
+    cache.write_manifest({"complete": True, "n_pages": 2, "n_records": 2})
+    assert cache.read_all_studies() == [{"a": 1}, {"a": 2}]
+
+
+def test_read_all_studies_detects_missing_page_and_count_mismatch(tmp_path):
+    import pytest
+
+    cache = PageCache(tmp_path, "2026-01-01", PARAMS)
+    cache.write_page(1, {"studies": [{"a": 1}]})
+    cache.write_manifest({"complete": True, "n_pages": 2, "n_records": 2})
+    with pytest.raises(FileNotFoundError, match="page 2"):
+        cache.read_all_studies()
+    cache.write_manifest({"complete": True, "n_pages": 1, "n_records": 5})
+    with pytest.raises(ValueError, match="count"):
+        cache.read_all_studies()

@@ -19,6 +19,19 @@ target:
   positive_statuses: [TERMINATED, WITHDRAWN]
   negative_statuses: [COMPLETED]
 
+# Time-based split on first_submit_date (inclusive ranges). 2014 and 2016 are embargo gaps:
+# outcomes of trials registered just before a period are often not yet known within it.
+split:
+  train: [2005-01-01, 2013-12-31]
+  validation: [2015-01-01, 2015-12-31]
+  test: [2017-01-01, 2019-12-31]
+
+features:
+  # Pseudo-count pulling a sponsor's termination rate towards the point-in-time global rate.
+  sponsor_smoothing: 10
+  tfidf_min_df: 5
+  text_svd_components: 50
+
 api:
   rate_per_minute: 40
   page_size: 1000
@@ -38,3 +51,4 @@ api:
 paths:
   raw_dir: data/raw
   interim_dir: data/interim
+  processed_dir: data/processed

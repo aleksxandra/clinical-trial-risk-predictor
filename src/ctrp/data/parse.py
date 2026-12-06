@@ -198,6 +198,49 @@ def parse_study(study: dict[str, Any]) -> dict[str, Any]:
     return row
 
 
+# ---- label timing (NOT features) ------------------------------------------------------------
+# When did the outcome of a trial become knowable? Needed only to compute point-in-time history
+# features for *other*, later trials. These columns never enter the feature table (see
+# ctrp.features.registry.FORBIDDEN_FEATURES); they live in a separate table on purpose.
+LABEL_TIMING_COLUMNS = ["nct_id", "outcome_known_date"]
+
+
+def end_of_period(value: dt.date | None, precision: str | None) -> dt.date | None:
+    """Last day of the period a partial date stands for (conservative for "known by" dates)."""
+    if value is None:
+        return None
+    if precision == "year":
+        return dt.date(value.year, 12, 31)
+    if precision == "month":
+        next_month = dt.date(value.year + value.month // 12, value.month % 12 + 1, 1)
+        return next_month - dt.timedelta(days=1)
+    return value
+
+
+def parse_label_timing(study: dict[str, Any]) -> dict[str, Any]:
+    """Conservative date by which the trial's final outcome was known.
+
+    Completion date (end of its month/year if partial); if absent (typical for WITHDRAWN), the
+    date of the last record update, which is never earlier than the status change.
+    """
+    ident = _module(study, "identificationModule")
+    nct_id = ident.get("nctId")
+    if not nct_id:
+        raise ValueError("Record has no identificationModule.nctId")
+    status = _module(study, "statusModule")
+    completion = end_of_period(*parse_date((status.get("completionDateStruct") or {}).get("date")))
+    last_update = end_of_period(
+        *parse_date((status.get("lastUpdatePostDateStruct") or {}).get("date"))
+    )
+    return {"nct_id": nct_id, "outcome_known_date": completion or last_update}
+
+
+def parse_label_timings(studies: Iterable[dict[str, Any]]) -> pd.DataFrame:
+    df = pd.DataFrame([parse_label_timing(s) for s in studies], columns=LABEL_TIMING_COLUMNS)
+    df["outcome_known_date"] = pd.to_datetime(df["outcome_known_date"])
+    return df
+
+
 def parse_studies(studies: Iterable[dict[str, Any]]) -> pd.DataFrame:
     """Parse many records into a DataFrame (one row per study, schema fixed)."""
     rows = [parse_study(s) for s in studies]
