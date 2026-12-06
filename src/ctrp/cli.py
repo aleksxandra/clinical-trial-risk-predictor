@@ -19,9 +19,24 @@ from ctrp.data.parse import parse_label_timings, parse_studies
 from ctrp.features.build import build_feature_table, build_history_table
 from ctrp.features.registry import FEATURE_GROUPS
 from ctrp.labeling.cohort import cohort_query, select_cohort
+from ctrp.modeling.ablation import run_ablation
+from ctrp.modeling.explain import (
+    global_importance,
+    group_contributions,
+    linear_contributions,
+    standardized_coefficients,
+    tree_contributions,
+)
 from ctrp.modeling.final import evaluate_on_test, select_and_calibrate
-from ctrp.modeling.plots import plot_calibration, plot_pr, plot_roc
-from ctrp.modeling.train import run_baselines
+from ctrp.modeling.plots import (
+    plot_calibration,
+    plot_importance,
+    plot_pr,
+    plot_roc,
+    plot_signed_bars,
+)
+from ctrp.modeling.split import TRAIN, VALIDATION, split_table
+from ctrp.modeling.train import run_baselines, xy
 
 app = typer.Typer(add_completion=False, help="clinical-trial-risk-predictor")
 
@@ -314,6 +329,131 @@ def final(
         {"final": sel["final"], **sel["models"]}, target_dir / f"final_{snapshot_date}.joblib"
     )
     typer.echo(f"\nSaved {report_path} and figures: {[str(f) for f in figures]}")
+
+
+def _load_final(cfg: Config, snapshot_date: str, models_dir: Path | None) -> dict:
+    target_dir = models_dir or cfg.paths.models_dir
+    report = json.loads((target_dir / f"final_{snapshot_date}.json").read_text())
+    models = joblib.load(target_dir / f"final_{snapshot_date}.joblib")
+    return {"report": report, "models": models}
+
+
+@app.command()
+def explain(
+    snapshot_date: Annotated[str, typer.Option(help="Snapshot date of a finished `final` run.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    features_dir: Annotated[Path | None, typer.Option(help="Override the features dir.")] = None,
+    models_dir: Annotated[Path | None, typer.Option(help="Override the models dir.")] = None,
+    assets_dir: Annotated[Path, typer.Option(help="Where to write figures.")] = Path("assets"),
+) -> None:
+    """SHAP attributions of the final logistic regression on the validation period, plus an
+    exploratory LightGBM comparison. The test period is not used."""
+    cfg = load_config(config)
+    final_run = _load_final(cfg, snapshot_date, models_dir)
+    table = pd.read_parquet(
+        (features_dir or cfg.paths.processed_dir) / f"features_{snapshot_date}.parquet"
+    )
+    splits = split_table(table, cfg.split)  # no test period
+    x_tr, _ = xy(splits[TRAIN], cfg.target.name)
+    x_va, _ = xy(splits[VALIDATION], cfg.target.name)
+    models = final_run["models"]
+
+    phi_lr, base_lr = linear_contributions(models["logreg"], x_va, background=x_tr)
+    imp_lr = global_importance(group_contributions(phi_lr))
+    phi_gb, base_gb = tree_contributions(models["lgbm"], x_va)
+    imp_gb = global_importance(group_contributions(phi_gb))
+    coefs = standardized_coefficients(models["logreg"])
+    coefs_named = coefs[~coefs.index.str.startswith("elig_svd_")]
+
+    subtitle = f"Validation period (registered 2015), n = {len(x_va)}"
+    figures = [
+        plot_importance(
+            imp_lr,
+            assets_dir / "shap_importance_logreg.png",
+            "What drives the predicted risk (logistic regression)",
+            subtitle + "; one-hot levels and the 50 text components summed per feature",
+            "Mean |SHAP value| (log-odds)",
+        ),
+        plot_signed_bars(
+            coefs_named,
+            assets_dir / "coefficients_logreg.png",
+            "Direction of effects (logistic regression)",
+            "Standardised coefficients; text components (elig_svd_*) omitted",
+            "Coefficient per 1 SD (log-odds)",
+        ),
+    ]
+
+    ranks = pd.DataFrame({"logreg": imp_lr, "lgbm": imp_gb}).fillna(0.0)
+    rank_corr = float(ranks["logreg"].rank().corr(ranks["lgbm"].rank(), method="spearman"))
+    with pd.option_context("display.width", 200):
+        typer.echo("Top 15 features by mean |SHAP| (validation, log-odds):")
+        top = pd.DataFrame(
+            {
+                "logreg": imp_lr.head(15).round(4),
+                "lgbm_rank": [int(imp_gb.index.get_loc(f)) + 1 for f in imp_lr.head(15).index],
+            }
+        )
+        typer.echo(top.to_string())
+        typer.echo("\nTop 10 LightGBM (exploratory, not the final model):")
+        typer.echo(imp_gb.head(10).round(4).to_string())
+        typer.echo(f"\nSpearman rank correlation of feature importances: {rank_corr:.2f}")
+        typer.echo("\nLargest standardised coefficients (excluding text components):")
+        order = coefs_named.abs().sort_values(ascending=False).index[:15]
+        typer.echo(coefs_named[order].round(3).to_string())
+
+    out = (models_dir or cfg.paths.models_dir) / f"explain_{snapshot_date}.json"
+    out.write_text(
+        json.dumps(
+            _jsonable(
+                {
+                    "n_validation": len(x_va),
+                    "base_value_logreg": base_lr,
+                    "base_value_lgbm": base_gb,
+                    "importance_logreg": imp_lr.to_dict(),
+                    "importance_lgbm": imp_gb.to_dict(),
+                    "spearman_importance_rank": rank_corr,
+                    "standardized_coefficients": coefs.to_dict(),
+                }
+            ),
+            indent=2,
+        )
+    )
+    typer.echo(f"\nSaved {out} and figures: {[str(f) for f in figures]}")
+
+
+@app.command()
+def ablation(
+    snapshot_date: Annotated[str, typer.Option(help="Snapshot date of a finished `final` run.")],
+    config: ConfigOpt = DEFAULT_CONFIG_PATH,
+    features_dir: Annotated[Path | None, typer.Option(help="Override the features dir.")] = None,
+    models_dir: Annotated[Path | None, typer.Option(help="Override the models dir.")] = None,
+) -> None:
+    """Feature-group ablation of the final logistic regression on the training CV folds."""
+    cfg = load_config(config)
+    c = float(_load_final(cfg, snapshot_date, models_dir)["report"]["cv"]["logreg"]["C"])
+    table = pd.read_parquet(
+        (features_dir or cfg.paths.processed_dir) / f"features_{snapshot_date}.parquet"
+    )
+    train = split_table(table, cfg.split)[TRAIN]  # training period only
+    result = run_ablation(train, cfg, c=c, log=typer.echo)
+    summary = result["summary"]
+    with pd.option_context("display.width", 220, "display.max_columns", 20):
+        typer.echo(f"\nAblation (logistic regression C={c:g}, expanding-window CV on train)")
+        typer.echo(summary.round(4).to_string(index=False))
+    out = (models_dir or cfg.paths.models_dir) / f"ablation_{snapshot_date}.json"
+    out.write_text(
+        json.dumps(
+            _jsonable(
+                {
+                    "C": c,
+                    "summary": summary.to_dict(orient="records"),
+                    "per_fold": result["per_fold"].to_dict(orient="records"),
+                }
+            ),
+            indent=2,
+        )
+    )
+    typer.echo(f"Saved {out}")
 
 
 if __name__ == "__main__":

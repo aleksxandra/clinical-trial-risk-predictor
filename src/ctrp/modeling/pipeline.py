@@ -20,12 +20,15 @@ def make_prior_model() -> Pipeline:
     return Pipeline([("model", DummyClassifier(strategy="prior"))])
 
 
-def make_logistic_model(cfg: Config, c: float = 1.0) -> Pipeline:
+def make_logistic_model(
+    cfg: Config, c: float = 1.0, exclude: frozenset[str] = frozenset()
+) -> Pipeline:
     pre = build_preprocessor(
         text_svd_components=cfg.features.text_svd_components,
         tfidf_min_df=cfg.features.tfidf_min_df,
         random_state=cfg.modeling.random_state,
         linear=True,
+        exclude=exclude,
     )
     model = LogisticRegression(C=c, max_iter=5000, random_state=cfg.modeling.random_state)
     return Pipeline([("pre", pre), ("model", model)])

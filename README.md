@@ -245,3 +245,69 @@ fitted and scored on the same rows, isotonic regression would always look best.
   (largely the censoring effect). In production this calls for periodic recalibration on the
   most recent resolved trials. This was diagnosed after the test evaluation and deliberately
   **not** corrected on the test set.
+
+## Explainability (validation period; the test set is not reused)
+
+`ctrp explain --snapshot-date 2026-12-06`. SHAP values are computed exactly, without the `shap`
+package: for the logistic regression `phi = beta * (z - mean_train(z))` on the transformed
+features (what `shap.LinearExplainer` computes), for LightGBM its built-in TreeSHAP. Tests check
+local accuracy (base value + sum of SHAP values = logit of the prediction). Attributions of
+one-hot levels, missing-value indicators and the 50 text components are summed per original
+feature, which is valid because SHAP values are additive.
+
+![Feature importance](assets/shap_importance_logreg.png)
+![Coefficients](assets/coefficients_logreg.png)
+
+- **Most influential:** eligibility text (LSA components together), number of secondary outcomes,
+  the sponsor's point-in-time track record, sponsor class, number of arms and phase.
+- **Directions that make sense in the domain:** academic and other non-industry sponsors
+  (`sponsor_class_OTHER`) and sponsors with more past terminations carry more risk; Phase III,
+  healthy-volunteer and infectious-disease trials carry less.
+- **Caveats:** coefficients of correlated one-hot features (e.g. `allocation_RANDOMIZED` vs
+  `allocation_NA`, which overlaps with single-group designs) should not be read in isolation.
+  The attributions describe the model, not causal effects.
+- **Exploratory comparison with LightGBM (not the final model):** the importance rankings agree
+  (Spearman 0.73). Eligibility text and secondary outcomes rank first and second in both models.
+
+## Ablation (expanding-window CV on the training period only)
+
+`ctrp ablation --snapshot-date 2026-12-06`. Each variant is refitted on every fold. The delta is
+relative to the full model, with a 95% paired bootstrap CI over the pooled out-of-fold
+predictions (8,338 trials).
+
+| Variant | Features dropped | ROC-AUC | PR-AUC | Δ ROC-AUC [95% CI] | Δ PR-AUC [95% CI] |
+|---|---|---|---|---|---|
+| Full model | 0 | 0.648 | 0.320 | - | - |
+| No eligibility text (stats + LSA) | 17 | 0.643 | 0.316 | -0.006 [-0.014, 0.002] | -0.005 [-0.015, 0.005] |
+| No text LSA (TF-IDF/SVD) | 1 | 0.644 | 0.313 | -0.004 [-0.011, 0.003] | -0.008 [-0.017, 0.001] |
+| No text statistics | 16 | 0.649 | 0.320 | +0.000 [-0.002, 0.003] | +0.001 [-0.003, 0.005] |
+| No sponsor history | 3 | 0.644 | 0.310 | -0.004 [-0.008, 0.001] | **-0.009 [-0.016, -0.003]** |
+| No outcome counts | 2 | 0.639 | 0.306 | **-0.009 [-0.014, -0.004]** | **-0.014 [-0.020, -0.007]** |
+| Eligibility text only | 54 | 0.606 | 0.271 | **-0.042 [-0.053, -0.031]** | **-0.048 [-0.064, -0.035]** |
+
+- **The eligibility text carries signal but adds little on top of the structured features.**
+  On its own the text reaches ROC-AUC 0.606. Removing it costs only 0.006, which is not
+  significant: most of its information overlaps with structured fields (phase, disease area,
+  design). The hand-crafted text statistics add nothing beyond the LSA components. A high SHAP
+  importance (text is first) and a low incremental value are not a contradiction: SHAP shows how
+  much the fitted model uses a feature, ablation shows what is lost when it is unavailable.
+- **The point-in-time sponsor history adds significant PR-AUC** (+0.009).
+
+## Suspected leakage: outcome counts
+
+`n_secondary_outcomes` is the second most important feature (more secondary outcomes means lower
+risk) and the only feature group whose removal costs significant ROC-AUC. A diagnostic on the
+training period (using the results submission date from the status module, analysis only)
+suggests that part of this signal is post-registration information:
+
+- Trials that later posted results list twice as many secondary outcomes (7.2 vs 3.5), and
+  results are posted by 59% of completed but only 44% of terminated/withdrawn trials.
+- Among trials **without** posted results, whose outcome lists were not touched at results
+  submission, `n_secondary_outcomes` has almost no signal (ROC-AUC 0.518). Among trials with
+  results it has more (0.572).
+
+The current record's outcome list is probably extended or restructured when results are posted,
+which mostly happens for completed trials. That is a label leak of the same kind as enrollment.
+It is not conclusive: well-run (often industry) trials may both register more outcomes and
+post results. The features were kept in the reported model because this was found after the
+one-time test evaluation.

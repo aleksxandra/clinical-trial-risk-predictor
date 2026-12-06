@@ -124,3 +124,53 @@ def plot_calibration(
     )
     ax.legend(loc="upper left")
     return _save(fig, path)
+
+
+# ---- explainability ---------------------------------------------------------------------------
+# Polarity (raises vs lowers risk) uses the validated diverging pair; magnitude-only bars use the
+# single series colour.
+RAISES_RISK, LOWERS_RISK = "#ec4647", "#257de0"
+
+
+def _hbar_axes(n_bars: int, title: str, subtitle: str):
+    fig, ax = plt.subplots(figsize=(7, 0.32 * n_bars + 1.6), dpi=150)
+    fig.suptitle(title, x=0.02, ha="left", fontsize=12, fontweight="bold", color=INK)
+    ax.set_title(subtitle, loc="left", fontsize=9, fontweight="normal", color=INK_SECONDARY)
+    ax.grid(axis="y", visible=False)
+    ax.tick_params(axis="y", length=0)
+    return fig, ax
+
+
+def plot_importance(
+    importance, path: Path, title: str, subtitle: str, xlabel: str, top: int = 20
+) -> Path:
+    """Horizontal bars of mean |attribution| (one series: no legend, title names it)."""
+    data = importance.head(top)[::-1]
+    fig, ax = _hbar_axes(len(data), title, subtitle)
+    ax.barh(data.index, data.to_numpy(), height=0.6, color=SERIES_COLORS["final"])
+    ax.set_xlabel(xlabel)
+    return _save(fig, path)
+
+
+def plot_signed_bars(
+    values, path: Path, title: str, subtitle: str, xlabel: str, top: int = 20
+) -> Path:
+    """Signed horizontal bars (red raises risk, blue lowers it) for the largest |values|."""
+    data = values.reindex(values.abs().sort_values(ascending=False).index).head(top)[::-1]
+    fig, ax = _hbar_axes(len(data), title, subtitle)
+    colors = [RAISES_RISK if v > 0 else LOWERS_RISK for v in data.to_numpy()]
+    ax.barh(data.index, data.to_numpy(), height=0.6, color=colors)
+    ax.axvline(0, color=AXIS, lw=1)
+    ax.set_xlabel(xlabel)
+    from matplotlib.patches import Patch
+
+    ax.legend(
+        handles=[
+            Patch(color=RAISES_RISK, label="Raises predicted risk"),
+            Patch(color=LOWERS_RISK, label="Lowers predicted risk"),
+        ],
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.09 - 0.6 / len(data)),
+        ncol=2,
+    )
+    return _save(fig, path)
