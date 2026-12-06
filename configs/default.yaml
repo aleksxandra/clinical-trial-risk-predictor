@@ -1,0 +1,36 @@
+# Central project configuration. Paths are relative to the repository root.
+cohort:
+  study_type: INTERVENTIONAL
+  # Allowed values of the normalised `phase` column (see ctrp.data.parse.normalize_phase).
+  phases: [PHASE2, PHASE2_3, PHASE3]
+  start_date_min: 2005-01-01
+  # Trials started up to 2020 have had >= 6 years of follow-up (data snapshot is Dec 2026).
+  # Later starts are dominated by right-censoring: slow trials are still ongoing and excluded.
+  start_date_max: 2020-12-31
+  # Only trials with a known final outcome are kept.
+  final_statuses: [COMPLETED, TERMINATED, WITHDRAWN]
+
+target:
+  name: y_terminated
+  positive_statuses: [TERMINATED, WITHDRAWN]
+  negative_statuses: [COMPLETED]
+
+api:
+  rate_per_minute: 40
+  page_size: 1000
+  # Only modules needed by the parser; Locations/Description/Results are never requested.
+  fields:
+    - IdentificationModule
+    - StatusModule
+    - SponsorCollaboratorsModule
+    - OversightModule
+    - ConditionsModule
+    - DesignModule
+    - ArmsInterventionsModule
+    - OutcomesModule
+    - EligibilityModule
+    - ConditionBrowseModule
+
+paths:
+  raw_dir: data/raw
+  interim_dir: data/interim

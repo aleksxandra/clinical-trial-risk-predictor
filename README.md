@@ -39,6 +39,9 @@ Consequences:
   sponsor class, intervention types, age/sex criteria, therapeutic area (MeSH), outcome counts and
   eligibility text. These are assumed to change rarely after registration. This assumption cannot
   be verified without version history and is a known limitation.
+- **Derived MeSH terms:** `mesh_terms` / `mesh_ancestors` come from the API's `derivedSection`,
+  which the server computes from the *current* conditions list. They are assumed to be stable
+  after registration; this cannot be verified without version history.
 - **Point-in-time sponsor history:** sponsor termination rates use only trials that finished
   before the focal trial's first-submit date.
 - **Evaluation:** time-based split by first-submit date, with a gap between train/validation/test.
