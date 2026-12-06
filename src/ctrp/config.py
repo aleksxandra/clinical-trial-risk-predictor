@@ -19,6 +19,7 @@ class CohortConfig:
     start_date_min: dt.date
     start_date_max: dt.date
     final_statuses: tuple[str, ...]
+    max_registration_lag_months: int
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
             start_date_min=_date(c["start_date_min"]),
             start_date_max=_date(c["start_date_max"]),
             final_statuses=tuple(c["final_statuses"]),
+            max_registration_lag_months=int(c["max_registration_lag_months"]),
         ),
         target=TargetConfig(
             name=t["name"],
@@ -78,6 +80,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
     )
     if cfg.cohort.start_date_min > cfg.cohort.start_date_max:
         raise ValueError("cohort.start_date_min must not be after start_date_max")
+    if cfg.cohort.max_registration_lag_months < 0:
+        raise ValueError("cohort.max_registration_lag_months must be >= 0")
     overlap = set(cfg.target.positive_statuses) & set(cfg.target.negative_statuses)
     if overlap:
         raise ValueError(f"Statuses cannot be both positive and negative: {sorted(overlap)}")

@@ -73,8 +73,42 @@ def test_select_cohort_filters_phase_status_and_dates():
 
 
 def test_select_cohort_window_boundaries_are_inclusive():
-    df = pd.DataFrame([row("A", start="2005-01-01"), row("B", start="2018-12-31")])
+    df = pd.DataFrame(
+        [
+            row("A", start="2005-01-01", submit="2004-12-01"),
+            row("B", start="2018-12-31", submit="2018-12-01"),
+        ]
+    )
     assert sorted(select_cohort(df, CFG)["nct_id"]) == ["A", "B"]
+
+
+def test_select_cohort_keeps_only_prospective_registrations():
+    df = pd.DataFrame(
+        [
+            row("before_start", start="2012-06-01", submit="2011-01-15"),
+            row("same_day", start="2012-06-01", submit="2012-06-01"),
+            row("exactly_1m_after", start="2012-06-01", submit="2012-07-01"),
+            row("1m_1d_after", start="2012-06-01", submit="2012-07-02"),
+            row("years_after", start="2010-01-01", submit="2015-03-01"),
+        ]
+    )
+    assert sorted(select_cohort(df, CFG)["nct_id"]) == [
+        "before_start",
+        "exactly_1m_after",
+        "same_day",
+    ]
+
+
+def test_registration_lag_is_configurable(tmp_path):
+    text = Path("configs/default.yaml").read_text()
+    path = tmp_path / "c.yaml"
+    path.write_text(
+        text.replace("max_registration_lag_months: 1", "max_registration_lag_months: 0")
+    )
+    cfg0 = load_config(path)
+    df = pd.DataFrame([row("A", start="2012-06-01", submit="2012-06-02")])
+    assert len(select_cohort(df, cfg0)) == 0
+    assert len(select_cohort(df, CFG)) == 1
 
 
 def test_select_cohort_drops_duplicate_nct_ids():
@@ -103,6 +137,7 @@ def test_cohort_query_uses_final_statuses_by_default_and_allows_override():
 
 # ---- config -----------------------------------------------------------------------------
 def test_default_config_values():
+    assert CFG.cohort.max_registration_lag_months == 1
     assert CFG.cohort.start_date_min == dt.date(2005, 1, 1)
     assert CFG.cohort.start_date_max == dt.date(2018, 12, 31)
     assert set(CFG.target.positive_statuses) == {"TERMINATED", "WITHDRAWN"}

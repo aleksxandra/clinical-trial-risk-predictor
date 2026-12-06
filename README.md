@@ -75,3 +75,36 @@ III interventional trials; 2005-2020 shown for diagnosis).
   start year) have no known outcome. If they were stopped silently more often than completed,
   the termination rate is under-estimated; if the opposite, over-estimated. The direction of
   this selection bias cannot be determined from the public data.
+
+## Registration timing (prospective registrations only)
+
+`first_submit_date` of the downloaded trials reaches 2026 although all starts are before 2019:
+51.7% of trials were registered after their start date. Termination rate by registration timing
+(start 2005-2018, 51,507 trials with a final status):
+
+| Registered relative to start | Trials | % Terminated/Withdrawn |
+|---|---|---|
+| > 12 months before | 1,802 | 41.0 |
+| 1-12 months before | 15,635 | 23.1 |
+| same month | 17,303 | 16.9 |
+| 1-6 months after | 8,027 | 17.2 |
+| 6-12 months after | 2,788 | 15.2 |
+| 1-2 years after | 2,638 | 11.6 |
+| 2-5 years after | 2,609 | 8.9 |
+| > 5 years after | 705 | 7.8 |
+
+Consequences and decisions:
+
+- **Retrospective registrations are excluded** (`first_submit_date <= start_date + 1 month`,
+  `cohort.max_registration_lag_months`). A trial registered years after its start is mostly
+  finished by then, so its record already reveals the outcome and it is not a realistic
+  prediction scenario. This removes 16,683 trials; **34,824 remain** (20.9% positive:
+  27,542 Completed, 5,541 Terminated, 1,741 Withdrawn).
+- **The time-based split uses `first_submit_date`**, the moment a prediction would actually be
+  made, not the start date.
+- **No feature may be derived from the current `start_date`** (e.g. registration lag, planned
+  duration). For Withdrawn trials the start date is only a plan that never happened, and the
+  >12-months-before group (41% positive) is largely such trials, so such a feature would encode
+  the label. `start_date` is used for cohort selection only.
+- **Residual risk:** the selection rule itself uses the current start date, which for a few
+  trials may have been edited after registration. This cannot be checked without version history.

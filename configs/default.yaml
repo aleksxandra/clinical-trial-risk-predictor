@@ -7,6 +7,10 @@ cohort:
   # Starts after 2018 are dominated by right-censoring: 13-15% of 2019-2020 trials are still
   # unfinished (slow trials are excluded, inflating the termination rate). See README, EDA.
   start_date_max: 2018-12-31
+  # Prospective registrations only: first_submit_date <= start_date + N months. Trials registered
+  # long after they started are mostly already finished, so their features reveal the outcome
+  # (see README, "Registration timing"). Used for cohort selection only, never as a feature.
+  max_registration_lag_months: 1
   # Only trials with a known final outcome are kept.
   final_statuses: [COMPLETED, TERMINATED, WITHDRAWN]
 

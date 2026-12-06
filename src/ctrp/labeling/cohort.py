@@ -45,7 +45,10 @@ def select_cohort(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     """Apply cohort rules to parsed studies and attach the target column.
 
     Keeps: allowed phases, final statuses, known start and first-submit dates, start date inside
-    the configured window. Duplicated NCT ids are dropped (first occurrence wins).
+    the configured window, and prospective registrations only (first submission at most
+    ``max_registration_lag_months`` after the start date). ``start_date`` is used here for
+    selection only; it must not be turned into features. Duplicated NCT ids are dropped
+    (first occurrence wins).
     """
     c = cfg.cohort
     start = df["start_date"]
@@ -56,6 +59,7 @@ def select_cohort(df: pd.DataFrame, cfg: Config) -> pd.DataFrame:
         & start.notna()
         & (start >= pd.Timestamp(c.start_date_min))
         & (start <= pd.Timestamp(c.start_date_max))
+        & (df["first_submit_date"] <= start + pd.DateOffset(months=c.max_registration_lag_months))
     )
     selected = df[mask].drop_duplicates(subset="nct_id").reset_index(drop=True)
     return add_target(selected, cfg.target)
