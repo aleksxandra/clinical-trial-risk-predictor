@@ -64,7 +64,7 @@ def test_select_cohort_filters_phase_status_and_dates():
             row("NCT_no_start", start=None),
             row("NCT_no_submit", submit=None),
             row("NCT_too_early", start="2004-12-31"),
-            row("NCT_too_late", start="2021-01-01"),
+            row("NCT_too_late", start="2019-01-01"),
         ]
     )
     out = select_cohort(df, CFG)
@@ -73,7 +73,7 @@ def test_select_cohort_filters_phase_status_and_dates():
 
 
 def test_select_cohort_window_boundaries_are_inclusive():
-    df = pd.DataFrame([row("A", start="2005-01-01"), row("B", start="2020-12-31")])
+    df = pd.DataFrame([row("A", start="2005-01-01"), row("B", start="2018-12-31")])
     assert sorted(select_cohort(df, CFG)["nct_id"]) == ["A", "B"]
 
 
@@ -89,11 +89,11 @@ def test_select_cohort_on_empty_input():
 
 # ---- query construction -----------------------------------------------------------------
 def test_advanced_filter_contains_all_cohort_rules():
-    q = advanced_filter(CFG, dt.date(2005, 1, 1), dt.date(2020, 12, 31))
+    q = advanced_filter(CFG, dt.date(2005, 1, 1), dt.date(2018, 12, 31))
     assert "AREA[Phase](PHASE2 OR PHASE3)" in q
     assert "NOT AREA[Phase]PHASE1" in q
     assert "AREA[StudyType]INTERVENTIONAL" in q
-    assert "RANGE[2005-01-01,2020-12-31]" in q
+    assert "RANGE[2005-01-01,2018-12-31]" in q
 
 
 def test_cohort_query_uses_final_statuses_by_default_and_allows_override():
@@ -104,7 +104,7 @@ def test_cohort_query_uses_final_statuses_by_default_and_allows_override():
 # ---- config -----------------------------------------------------------------------------
 def test_default_config_values():
     assert CFG.cohort.start_date_min == dt.date(2005, 1, 1)
-    assert CFG.cohort.start_date_max == dt.date(2020, 12, 31)
+    assert CFG.cohort.start_date_max == dt.date(2018, 12, 31)
     assert set(CFG.target.positive_statuses) == {"TERMINATED", "WITHDRAWN"}
     assert "Locations" not in " ".join(CFG.api.fields)
 

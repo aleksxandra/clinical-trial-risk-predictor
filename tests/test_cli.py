@@ -69,7 +69,7 @@ def test_counts_by_start_year_computes_rates_and_censoring_share(tmp_path):
     respx.get(URL).mock(side_effect=reply)
     client = ClinicalTrialsClient(str(tmp_path), rate_per_minute=60000, sleep=lambda s: None)
     df = counts_by_start_year(client, cfg)
-    assert len(df) == 16 and df["start_year"].min() == 2005 and df["start_year"].max() == 2020
+    assert len(df) == 14 and df["start_year"].min() == 2005 and df["start_year"].max() == 2018
     first = df.iloc[0]
     assert first["other_unfinished"] == 10
     assert first["n_final"] == 80

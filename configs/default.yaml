@@ -4,9 +4,9 @@ cohort:
   # Allowed values of the normalised `phase` column (see ctrp.data.parse.normalize_phase).
   phases: [PHASE2, PHASE2_3, PHASE3]
   start_date_min: 2005-01-01
-  # Trials started up to 2020 have had >= 6 years of follow-up (data snapshot is Dec 2026).
-  # Later starts are dominated by right-censoring: slow trials are still ongoing and excluded.
-  start_date_max: 2020-12-31
+  # Starts after 2018 are dominated by right-censoring: 13-15% of 2019-2020 trials are still
+  # unfinished (slow trials are excluded, inflating the termination rate). See README, EDA.
+  start_date_max: 2018-12-31
   # Only trials with a known final outcome are kept.
   final_statuses: [COMPLETED, TERMINATED, WITHDRAWN]
 
