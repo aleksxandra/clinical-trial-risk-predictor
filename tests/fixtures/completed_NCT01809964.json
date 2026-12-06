@@ -1,0 +1,243 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT01809964",
+   "orgStudyIdInfo": {
+    "id": "ANT-1401-LCL-203"
+   },
+   "organization": {
+    "fullName": "Anterios Inc.",
+    "class": "INDUSTRY"
+   },
+   "briefTitle": "Clinical Trial to Evaluate ANT-1401 in Crow's Feet",
+   "officialTitle": "Clinical Trial to Evaluate ANT-1401 in Subjects With Lateral Canthal Lines"
+  },
+  "statusModule": {
+   "statusVerifiedDate": "2013-12",
+   "overallStatus": "COMPLETED",
+   "expandedAccessInfo": {
+    "hasExpandedAccess": false
+   },
+   "startDateStruct": {
+    "date": "2013-03"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2013-06",
+    "type": "ACTUAL"
+   },
+   "completionDateStruct": {
+    "date": "2013-10",
+    "type": "ACTUAL"
+   },
+   "studyFirstSubmitDate": "2013-03-07",
+   "studyFirstSubmitQcDate": "2013-03-11",
+   "studyFirstPostDateStruct": {
+    "date": "2013-03-13",
+    "type": "ESTIMATED"
+   },
+   "dispFirstSubmitDate": "2013-11-15",
+   "dispFirstSubmitQcDate": "2013-11-15",
+   "dispFirstPostDateStruct": {
+    "date": "2013-12-10",
+    "type": "ESTIMATED"
+   },
+   "lastUpdateSubmitDate": "2013-12-10",
+   "lastUpdatePostDateStruct": {
+    "date": "2014-01-10",
+    "type": "ESTIMATED"
+   }
+  },
+  "sponsorCollaboratorsModule": {
+   "responsibleParty": {
+    "type": "SPONSOR"
+   },
+   "leadSponsor": {
+    "name": "Anterios Inc.",
+    "class": "INDUSTRY"
+   }
+  },
+  "oversightModule": {
+   "oversightHasDmc": false
+  },
+  "descriptionModule": {
+   "briefSummary": "The purpose of this study is to confirm the effect of ANT-1401 in the treatment of Lateral Canthal Lines."
+  },
+  "conditionsModule": {
+   "conditions": [
+    "Lateral Canthal Lines",
+    "Crows Feet"
+   ]
+  },
+  "designModule": {
+   "studyType": "INTERVENTIONAL",
+   "phases": [
+    "PHASE2"
+   ],
+   "designInfo": {
+    "allocation": "RANDOMIZED",
+    "interventionModel": "PARALLEL",
+    "primaryPurpose": "TREATMENT",
+    "maskingInfo": {
+     "masking": "DOUBLE",
+     "whoMasked": [
+      "PARTICIPANT",
+      "INVESTIGATOR"
+     ]
+    }
+   },
+   "enrollmentInfo": {
+    "count": 109,
+    "type": "ACTUAL"
+   }
+  },
+  "armsInterventionsModule": {
+   "armGroups": [
+    {
+     "label": "Dose 1",
+     "type": "EXPERIMENTAL",
+     "description": "ANT-1401",
+     "interventionNames": [
+      "Biological: ANT-1401"
+     ]
+    },
+    {
+     "label": "Dose 2",
+     "type": "EXPERIMENTAL",
+     "description": "ANT-1401",
+     "interventionNames": [
+      "Biological: ANT-1401"
+     ]
+    },
+    {
+     "label": "Vehicle",
+     "type": "PLACEBO_COMPARATOR",
+     "description": "Placebo Vehicle",
+     "interventionNames": [
+      "Biological: Vehicle"
+     ]
+    }
+   ],
+   "interventions": [
+    {
+     "type": "BIOLOGICAL",
+     "name": "ANT-1401",
+     "armGroupLabels": [
+      "Dose 1",
+      "Dose 2"
+     ]
+    },
+    {
+     "type": "BIOLOGICAL",
+     "name": "Vehicle",
+     "armGroupLabels": [
+      "Vehicle"
+     ]
+    }
+   ]
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Investigator's Global Assessment Scale",
+     "timeFrame": "Week 4"
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "Subject Self-Assessment",
+     "timeFrame": "Week 4"
+    }
+   ]
+  },
+  "eligibilityModule": {
+   "eligibilityCriteria": "Inclusion Criteria:\n\n* 30 - 60 years of age\n* mild to moderate Crow's Feet wrinkles (IGA 1-2) at rest\n* moderate to severe Crow's Feet (IGA 2-3) on contraction\n* moderate to severe Crow's Feet (SSA 2-3) on contraction\n* Have adequate vision to assess facial wrinkles in a mirror\n\nExclusion Criteria:\n\n* botulinum toxin treatment in the prior 6 months\n* history of periocular surgery, brow lift or related procedures\n* soft tissue augmentation in the lateral canthal region in the prior 12 months\n* dermabrasion or laser treatment in the periocular region in the last 6 months\n* topical prescription-strength retinoids in the prior 3 months\n* present or history of neuromuscular disease\n* present or history of \"dry eye\"\n* systemic aminoglycoside use in the week prior to treatment application",
+   "healthyVolunteers": true,
+   "sex": "ALL",
+   "minimumAge": "30 Years",
+   "maximumAge": "60 Years",
+   "stdAges": [
+    "ADULT"
+   ]
+  },
+  "contactsLocationsModule": {
+   "locations": [
+    {
+     "city": "Birmingham",
+     "state": "Alabama",
+     "zip": "35205",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 33.52066,
+      "lon": -86.80249
+     }
+    },
+    {
+     "city": "Miami",
+     "state": "Florida",
+     "zip": "33137",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 25.77427,
+      "lon": -80.19366
+     }
+    },
+    {
+     "city": "Pinellas Park",
+     "state": "Florida",
+     "zip": "33781",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 27.8428,
+      "lon": -82.69954
+     }
+    },
+    {
+     "city": "West Palm Beach",
+     "state": "Florida",
+     "zip": "33401",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 26.71534,
+      "lon": -80.05337
+     }
+    },
+    {
+     "city": "Louisville",
+     "state": "Kentucky",
+     "zip": "40202",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 38.25424,
+      "lon": -85.75941
+     }
+    },
+    {
+     "city": "Metairie",
+     "state": "Louisiana",
+     "zip": "70006",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 29.98409,
+      "lon": -90.15285
+     }
+    },
+    {
+     "city": "Knoxville",
+     "state": "Tennessee",
+     "zip": "37922",
+     "country": "United States",
+     "geoPoint": {
+      "lat": 35.96064,
+      "lon": -83.92074
+     }
+    }
+   ]
+  }
+ },
+ "derivedSection": {
+  "miscInfoModule": {
+   "versionHolder": "2026-12-04"
+  }
+ },
+ "hasResults": false
+}

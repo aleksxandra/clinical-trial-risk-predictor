@@ -1,0 +1,235 @@
+{
+ "protocolSection": {
+  "identificationModule": {
+   "nctId": "NCT01765114",
+   "orgStudyIdInfo": {
+    "id": "DEV-PEG-02"
+   },
+   "organization": {
+    "fullName": "Devirex AG",
+    "class": "INDUSTRY"
+   },
+   "briefTitle": "A Study to Investigate the Efficacy, Safety and Tolerability of PEG in Patients With Genital Herpes",
+   "officialTitle": "A Phase II Open-label, Intra-individual Controlled, Single-center Study to Investigate the Efficacy, Safety and Tolerability of a Polyethylene Glycol-formulation and the Viral Shedding in Patients Suffering From Genital Herpes"
+  },
+  "statusModule": {
+   "statusVerifiedDate": "2014-08",
+   "overallStatus": "TERMINATED",
+   "whyStopped": "insufficient patient recruitment",
+   "expandedAccessInfo": {
+    "hasExpandedAccess": false
+   },
+   "startDateStruct": {
+    "date": "2013-02"
+   },
+   "primaryCompletionDateStruct": {
+    "date": "2014-08",
+    "type": "ACTUAL"
+   },
+   "completionDateStruct": {
+    "date": "2014-08",
+    "type": "ACTUAL"
+   },
+   "studyFirstSubmitDate": "2012-12-14",
+   "studyFirstSubmitQcDate": "2013-01-08",
+   "studyFirstPostDateStruct": {
+    "date": "2013-01-10",
+    "type": "ESTIMATED"
+   },
+   "lastUpdateSubmitDate": "2014-08-04",
+   "lastUpdatePostDateStruct": {
+    "date": "2014-08-05",
+    "type": "ESTIMATED"
+   }
+  },
+  "sponsorCollaboratorsModule": {
+   "responsibleParty": {
+    "type": "SPONSOR"
+   },
+   "leadSponsor": {
+    "name": "Devirex AG",
+    "class": "INDUSTRY"
+   }
+  },
+  "oversightModule": {
+   "oversightHasDmc": false
+  },
+  "descriptionModule": {
+   "briefSummary": "The aim of this study is therefore to investigate the efficacy of the PEG-formulation to reduce the frequency and duration of genital herpes recurrences, to assess its safety and tolerability and to investigate its effect on shedding."
+  },
+  "conditionsModule": {
+   "conditions": [
+    "Genital Herpes"
+   ]
+  },
+  "designModule": {
+   "studyType": "INTERVENTIONAL",
+   "phases": [
+    "PHASE2"
+   ],
+   "designInfo": {
+    "allocation": "NA",
+    "interventionModel": "SINGLE_GROUP",
+    "primaryPurpose": "TREATMENT",
+    "maskingInfo": {
+     "masking": "NONE"
+    }
+   },
+   "enrollmentInfo": {
+    "count": 8,
+    "type": "ACTUAL"
+   }
+  },
+  "armsInterventionsModule": {
+   "armGroups": [
+    {
+     "label": "PEG-Formulation",
+     "type": "EXPERIMENTAL",
+     "description": "PEG-Formulation, applied twice daily during the treatment period (duration: 6 months)",
+     "interventionNames": [
+      "Drug: PEG-Formulation"
+     ]
+    }
+   ],
+   "interventions": [
+    {
+     "type": "DRUG",
+     "name": "PEG-Formulation",
+     "armGroupLabels": [
+      "PEG-Formulation"
+     ]
+    }
+   ]
+  },
+  "outcomesModule": {
+   "primaryOutcomes": [
+    {
+     "measure": "Change of number of genital herpes recurrences during the treatment period as compared to the baseline period.",
+     "description": "The number of genital herpes recurrences will be counted during the baseline period (6 months) and during the treatment period (6 months) and then be compared.",
+     "timeFrame": "Baseline and Treatment period (6 months each)."
+    }
+   ],
+   "secondaryOutcomes": [
+    {
+     "measure": "The safety of the PEG-formulation via reporting of AEs.",
+     "timeFrame": "Baseline and Treatment period (6 months each)."
+    }
+   ],
+   "otherOutcomes": [
+    {
+     "measure": "The frequency of days with viral shedding which will be analysed by quantitative PCR.",
+     "timeFrame": "Baseline and Treatment period (6 months each)."
+    }
+   ]
+  },
+  "eligibilityModule": {
+   "eligibilityCriteria": "Inclusion Criteria:\n\n* Informed Consent\n* 18 - 65 years\n* Positive for HSV-1 and/or -2 (as determined by serology testing in course of study)\n* Initial infection \\> 1 year ago\n* \u2265 6 recurrences in the last year (or in the year prior to a recent prophylactic therapy)\n* \u2265 2 recurrences during the six-month baseline period\n\nExclusion Criteria:\n\n* Known or suspected allergy or intolerability to PEG\n* Prophylactic antiviral drugs, virostatic agents, cytostatics, immunomodulatory drugs and steroids within less than 14 days prior to baseline period, or plan to take such drugs during the trial\n* Pregnancy and/or breast-feeding\n* History of malignant diseases (described in chapter 7.2)\n* Known or suspected non-compliance to study protocol\n* Participation in another investigational drug study in the last 30 days prior to baseline period",
+   "healthyVolunteers": false,
+   "sex": "ALL",
+   "minimumAge": "18 Years",
+   "maximumAge": "65 Years",
+   "stdAges": [
+    "ADULT",
+    "OLDER_ADULT"
+   ]
+  },
+  "contactsLocationsModule": {
+   "overallOfficials": [
+    {
+     "name": "Thomas Kuendig, MD",
+     "affiliation": "University of Zurich",
+     "role": "PRINCIPAL_INVESTIGATOR"
+    }
+   ],
+   "locations": [
+    {
+     "facility": "University Hospital Zurich",
+     "city": "Zurich",
+     "state": "Canton of Zurich",
+     "zip": "8091",
+     "country": "Switzerland",
+     "geoPoint": {
+      "lat": 47.36667,
+      "lon": 8.55
+     }
+    }
+   ]
+  }
+ },
+ "derivedSection": {
+  "miscInfoModule": {
+   "versionHolder": "2026-12-04"
+  },
+  "conditionBrowseModule": {
+   "meshes": [
+    {
+     "id": "D006558",
+     "term": "Herpes Genitalis"
+    }
+   ],
+   "ancestors": [
+    {
+     "id": "D015229",
+     "term": "Sexually Transmitted Diseases, Viral"
+    },
+    {
+     "id": "D012749",
+     "term": "Sexually Transmitted Diseases"
+    },
+    {
+     "id": "D003141",
+     "term": "Communicable Diseases"
+    },
+    {
+     "id": "D007239",
+     "term": "Infections"
+    },
+    {
+     "id": "D006561",
+     "term": "Herpes Simplex"
+    },
+    {
+     "id": "D006566",
+     "term": "Herpesviridae Infections"
+    },
+    {
+     "id": "D004266",
+     "term": "DNA Virus Infections"
+    },
+    {
+     "id": "D014777",
+     "term": "Virus Diseases"
+    },
+    {
+     "id": "D005831",
+     "term": "Genital Diseases, Female"
+    },
+    {
+     "id": "D052776",
+     "term": "Female Urogenital Diseases"
+    },
+    {
+     "id": "D005261",
+     "term": "Female Urogenital Diseases and Pregnancy Complications"
+    },
+    {
+     "id": "D000091642",
+     "term": "Urogenital Diseases"
+    },
+    {
+     "id": "D000091662",
+     "term": "Genital Diseases"
+    },
+    {
+     "id": "D005832",
+     "term": "Genital Diseases, Male"
+    },
+    {
+     "id": "D052801",
+     "term": "Male Urogenital Diseases"
+    }
+   ]
+  }
+ },
+ "hasResults": false
+}
