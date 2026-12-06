@@ -91,3 +91,25 @@ def make_timings(cohort: pd.DataFrame, seed: int = 0) -> pd.DataFrame:
     rng = np.random.default_rng(seed + 1)
     known = cohort["first_submit_date"] + pd.to_timedelta(rng.integers(200, 2500, len(cohort)), "D")
     return pd.DataFrame({"nct_id": cohort["nct_id"], "outcome_known_date": known})
+
+
+def make_feature_table(n: int = 300, seed: int = 0, signal: bool = False) -> pd.DataFrame:
+    """Synthetic cohort run through the real feature builder.
+
+    With ``signal=True`` the label depends on ``masking`` (open-label trials are riskier), so a
+    correctly wired model must reach a clearly better-than-chance ROC-AUC.
+    """
+    from ctrp.config import load_config
+    from ctrp.features.build import build_feature_table, build_history_table
+
+    cfg = load_config("configs/default.yaml")
+    cohort = make_synthetic_cohort(n=n, seed=seed)
+    if signal:
+        rng = np.random.default_rng(seed + 11)
+        risk = np.where(cohort["masking"] == "NONE", 0.55, 0.08)
+        cohort["overall_status"] = np.where(rng.random(n) < risk, "TERMINATED", "COMPLETED")
+    cohort["y_terminated"] = (
+        cohort["overall_status"].isin(["TERMINATED", "WITHDRAWN"]).astype("Int8")
+    )
+    history = build_history_table(cohort, make_timings(cohort, seed), cfg.target)
+    return build_feature_table(cohort, history, cfg.target)

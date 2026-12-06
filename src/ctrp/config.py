@@ -34,9 +34,19 @@ class SplitConfig:
     train: tuple[dt.date, dt.date]
     validation: tuple[dt.date, dt.date]
     test: tuple[dt.date, dt.date]
+    cv_validation_years: tuple[int, ...]
+    cv_gap_years: int
 
     def periods(self) -> dict[str, tuple[dt.date, dt.date]]:
         return {"train": self.train, "validation": self.validation, "test": self.test}
+
+
+@dataclass(frozen=True)
+class ModelingConfig:
+    random_state: int
+    logreg_c_grid: tuple[float, ...]
+    selection_metric: str
+    bootstrap_samples: int
 
 
 @dataclass(frozen=True)
@@ -58,6 +68,7 @@ class PathsConfig:
     raw_dir: Path
     interim_dir: Path
     processed_dir: Path
+    models_dir: Path
 
 
 @dataclass(frozen=True)
@@ -66,6 +77,7 @@ class Config:
     target: TargetConfig
     split: SplitConfig
     features: FeaturesConfig
+    modeling: ModelingConfig
     api: ApiConfig
     paths: PathsConfig
 
@@ -84,7 +96,7 @@ def _range(value: Any) -> tuple[dt.date, dt.date]:
 def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     c, t, a, p = raw["cohort"], raw["target"], raw["api"], raw["paths"]
-    sp, f = raw["split"], raw["features"]
+    sp, f, m = raw["split"], raw["features"], raw["modeling"]
     cfg = Config(
         cohort=CohortConfig(
             study_type=c["study_type"],
@@ -103,11 +115,19 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
             train=_range(sp["train"]),
             validation=_range(sp["validation"]),
             test=_range(sp["test"]),
+            cv_validation_years=tuple(int(y) for y in sp["cv_validation_years"]),
+            cv_gap_years=int(sp["cv_gap_years"]),
         ),
         features=FeaturesConfig(
             sponsor_smoothing=float(f["sponsor_smoothing"]),
             tfidf_min_df=int(f["tfidf_min_df"]),
             text_svd_components=int(f["text_svd_components"]),
+        ),
+        modeling=ModelingConfig(
+            random_state=int(m["random_state"]),
+            logreg_c_grid=tuple(float(c) for c in m["logreg_c_grid"]),
+            selection_metric=str(m["selection_metric"]),
+            bootstrap_samples=int(m["bootstrap_samples"]),
         ),
         api=ApiConfig(
             rate_per_minute=float(a["rate_per_minute"]),
@@ -118,6 +138,7 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
             raw_dir=Path(p["raw_dir"]),
             interim_dir=Path(p["interim_dir"]),
             processed_dir=Path(p["processed_dir"]),
+            models_dir=Path(p["models_dir"]),
         ),
     )
     if cfg.cohort.start_date_min > cfg.cohort.start_date_max:
@@ -127,6 +148,11 @@ def load_config(path: Path | str = DEFAULT_CONFIG_PATH) -> Config:
     sp_cfg = cfg.split
     if not (sp_cfg.train[1] < sp_cfg.validation[0] and sp_cfg.validation[1] < sp_cfg.test[0]):
         raise ValueError("split periods must be ordered train < validation < test, no overlap")
+    train_start, train_end = cfg.split.train[0].year, cfg.split.train[1].year
+    for year in cfg.split.cv_validation_years:
+        # fold trains on train_start .. year - gap - 1, which must be non-empty
+        if not train_start + cfg.split.cv_gap_years < year <= train_end:
+            raise ValueError(f"CV validation year {year} must lie inside the training period")
     overlap = set(cfg.target.positive_statuses) & set(cfg.target.negative_statuses)
     if overlap:
         raise ValueError(f"Statuses cannot be both positive and negative: {sorted(overlap)}")

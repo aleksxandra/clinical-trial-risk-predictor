@@ -25,6 +25,17 @@ split:
   train: [2005-01-01, 2013-12-31]
   validation: [2015-01-01, 2015-12-31]
   test: [2017-01-01, 2019-12-31]
+  # Expanding-window CV inside the training period, used for model selection. Fold k trains on
+  # train-start .. (year_k - gap - 1) and validates on year_k, mirroring the main design.
+  cv_validation_years: [2011, 2012, 2013]
+  cv_gap_years: 1
+
+modeling:
+  random_state: 0
+  logreg_c_grid: [0.001, 0.003, 0.01, 0.1, 1.0]
+  # Model selection metric (computed on the CV folds only; validation/test are not used).
+  selection_metric: pr_auc
+  bootstrap_samples: 500
 
 features:
   # Pseudo-count pulling a sponsor's termination rate towards the point-in-time global rate.
@@ -52,3 +63,4 @@ paths:
   raw_dir: data/raw
   interim_dir: data/interim
   processed_dir: data/processed
+  models_dir: models

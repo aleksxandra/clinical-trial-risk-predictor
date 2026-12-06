@@ -164,3 +164,27 @@ Decisions:
 - **Leakage check on real data:** the strongest single feature on the training period
   (`sponsor_term_rate_smoothed`) has a ROC-AUC of 0.58; no single feature is suspiciously
   predictive.
+
+## Baseline results (validation period, test set untouched)
+
+`ctrp baseline --snapshot-date 2026-12-06`. The logistic regression pipeline (median imputation
+with missing-value indicators, `log1p`, standardisation, one-hot encoding, TF-IDF + SVD) is a
+single sklearn `Pipeline` refitted inside every fold. `C` was chosen by mean PR-AUC over the
+expanding-window folds; all values from 0.001 to 1 performed almost identically.
+
+Expanding-window CV on the training period (validation years 2011, 2012, 2013; one-year gap):
+
+| Model | ROC-AUC | PR-AUC | Brier |
+|---|---|---|---|
+| Prior (base rate) | 0.500 | 0.204 ± 0.011 | 0.163 ± 0.007 |
+| Logistic regression (C=0.003) | 0.648 ± 0.005 | 0.320 ± 0.019 | 0.155 ± 0.006 |
+
+Validation period (registered in 2015, n = 2,879, base rate 21.4%), 95% bootstrap CI:
+
+| Model | ROC-AUC | PR-AUC | Brier | ECE | Calibration slope | Precision @ top 10% |
+|---|---|---|---|---|---|---|
+| Prior | 0.500 | 0.214 [0.200-0.229] | 0.1685 | 0.012 | - | 0.233 |
+| Logistic regression | 0.660 [0.636-0.683] | 0.322 [0.293-0.358] | 0.1601 | 0.018 | 1.00 | 0.372 |
+
+The 10% of trials ranked riskiest are terminated or withdrawn 1.7 times as often as the average
+trial (37% vs 21%). The model is well calibrated out of the box (slope 1.00, ECE 0.018).
