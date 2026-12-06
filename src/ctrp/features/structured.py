@@ -2,6 +2,8 @@
 
 Every feature here is derived from fields that are fixed at registration (see README). Fields
 derived from the current ``start_date``, enrollment, locations or completion dates are never used.
+Outcome-measure counts are excluded too: outcome lists are often extended when results are
+posted (mostly by completed trials), see README "Outcome counts".
 """
 
 from __future__ import annotations
@@ -28,8 +30,6 @@ COUNT_FEATURES = [
     "n_collaborators",
     "n_conditions",
     "n_keywords",
-    "n_primary_outcomes",
-    "n_secondary_outcomes",
 ]
 
 AGE_FEATURES = ["min_age_years", "max_age_years", "age_span_years", "has_upper_age_limit"]

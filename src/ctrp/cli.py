@@ -17,7 +17,7 @@ from ctrp.data.client import ClinicalTrialsClient
 from ctrp.data.estimate import counts_by_start_year
 from ctrp.data.parse import parse_label_timings, parse_studies
 from ctrp.features.build import build_feature_table, build_history_table
-from ctrp.features.registry import FEATURE_GROUPS
+from ctrp.features.registry import ALL_FEATURES, FEATURE_GROUPS
 from ctrp.labeling.cohort import cohort_query, select_cohort
 from ctrp.modeling.ablation import run_ablation
 from ctrp.modeling.explain import (
@@ -270,15 +270,49 @@ def final(
     force: Annotated[
         bool, typer.Option(help="Re-run although a test evaluation already exists.")
     ] = False,
+    reason: Annotated[
+        str | None,
+        typer.Option(help="Required with --force: why the test set is evaluated again."),
+    ] = None,
 ) -> None:
     """Tune LightGBM vs logistic regression (train CV), calibrate (validation), then evaluate
-    the selected model ONCE on the test period and write figures."""
+    the selected model ONCE on the test period and write figures.
+
+    A repeated test evaluation needs ``--force --reason``; the previous report is archived as
+    ``final_<date>.round<N>.json`` and the new report records every earlier round.
+    """
     cfg = load_config(config)
     target_dir = out_dir or cfg.paths.models_dir
     report_path = target_dir / f"final_{snapshot_date}.json"
-    if report_path.exists() and not force:
-        typer.echo(f"{report_path} exists: the test set was already used. Use --force to rerun.")
-        raise typer.Exit(code=1)
+    previous_rounds: list[dict] = []
+    evaluation_round = 1
+    if report_path.exists():
+        if not force:
+            typer.echo(
+                f"{report_path} exists: the test set was already used. "
+                "Use --force --reason '...' to evaluate it again."
+            )
+            raise typer.Exit(code=1)
+        if not reason:
+            typer.echo("--force requires --reason: a repeated test evaluation must be justified.")
+            raise typer.Exit(code=1)
+        previous = json.loads(report_path.read_text())
+        prev_round = int(previous.get("evaluation_round", 1))
+        archive = target_dir / f"final_{snapshot_date}.round{prev_round}.json"
+        archive.write_text(json.dumps(previous, indent=2))
+        previous_rounds = [
+            *previous.get("previous_rounds", []),
+            {
+                "round": prev_round,
+                "reason": previous.get("reason"),
+                "family": previous.get("family"),
+                "n_features": previous.get("n_features"),
+                "test_final": previous["test"]["final"],
+                "archived_report": str(archive),
+            },
+        ]
+        evaluation_round = prev_round + 1
+        typer.echo(f"Repeated test evaluation, round {evaluation_round}. Reason: {reason}")
 
     table = pd.read_parquet(
         (features_dir or cfg.paths.processed_dir) / f"features_{snapshot_date}.parquet"
@@ -317,6 +351,10 @@ def final(
 
     report = {
         "snapshot_date": snapshot_date,
+        "evaluation_round": evaluation_round,
+        "reason": reason,
+        "previous_rounds": previous_rounds,
+        "n_features": len(ALL_FEATURES),
         **{k: sel[k] for k in ("n_train", "n_validation", "cv", "family", "calibration_method")},
         "validation_uncalibrated": sel["validation_uncalibrated"],
         "calibration_oof": sel["calibration_oof"],

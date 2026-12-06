@@ -37,6 +37,7 @@ def test_forbidden_list_covers_api_fields_label_timing_and_label():
     assert {"overall_status", "y_terminated", "start_date", "first_submit_date"} <= (
         FORBIDDEN_FEATURES
     )
+    assert {"n_primary_outcomes", "n_secondary_outcomes"} <= FORBIDDEN_FEATURES
 
 
 def test_label_timing_never_part_of_parsed_feature_source():
@@ -52,6 +53,7 @@ def test_label_timing_never_part_of_parsed_feature_source():
         "enrollment_count",
         "n_locations",
         "is_fda_regulated_drug",
+        "n_secondary_outcomes",
         "some_new_feature",
     ],
 )

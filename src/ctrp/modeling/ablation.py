@@ -30,9 +30,6 @@ VARIANTS: dict[str, frozenset[str]] = {
     "no_text_lsa": frozenset({TEXT_COLUMN}),
     "no_text_stats": frozenset(TEXT_STAT_FEATURES),
     "no_sponsor_history": frozenset(HISTORY_FEATURES),
-    # Outcome lists in the current record may have been extended when results were posted
-    # (mostly by completed trials) - a suspected leak, see README.
-    "no_outcome_counts": frozenset({"n_primary_outcomes", "n_secondary_outcomes"}),
     "text_only": frozenset(ALL_FEATURES) - TEXT_ALL,
 }
 

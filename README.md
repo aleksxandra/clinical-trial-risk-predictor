@@ -1,86 +1,87 @@
 # clinical-trial-risk-predictor
 
-Predict the risk that a Phase II/III interventional clinical trial is **terminated or withdrawn**,
-using only information that is fixed at (or before) registration time, so that the model could
-have been used in practice on the day a trial is registered.
+Predicting whether a Phase II/III clinical trial will be **terminated or withdrawn**, using only
+information available on the day the trial is registered on ClinicalTrials.gov. The emphasis is
+on an honest, leakage-free evaluation: a time-based split, a test set that is held out until
+the end, and automated tests that fail if information from the future reaches a feature.
 
-> Work in progress. Roadmap: data client + cache, parsing, cohort/target, features, time-based
-> split, LightGBM + calibration, SHAP.
+**Headline result (test period: trials registered 2017-2019, n = 4,746, base rate 22.8%):**
 
-## Target
+| Test evaluation | ROC-AUC [95% CI] | PR-AUC [95% CI] | Precision @ top 10% |
+|---|---|---|---|
+| Prior (base rate) | 0.500 | 0.228 [0.217-0.240] | 0.246 |
+| Round 1: logistic regression incl. outcome counts | 0.620 [0.599-0.639] | 0.318 [0.292-0.344] | 0.379 |
+| **Round 2 (final): logistic regression without outcome counts + isotonic calibration** | **0.607 [0.586-0.625]** | **0.291 [0.271-0.312]** | **0.352** |
 
-`y_terminated = 1` if `overallStatus` is `TERMINATED` or `WITHDRAWN`, `0` if `COMPLETED`.
-Trials in any other status (recruiting, unknown, suspended, ...) are excluded because their
-outcome is not yet known.
+Round 2 is a declared repeat of the test evaluation. A leakage audit after round 1 found that
+outcome-measure counts most likely leak the label; both rounds are reported (see
+[Repeated test evaluation](#repeated-test-evaluation)). In practice the 10% of new trials ranked
+riskiest are terminated or withdrawn about 1.5 times as often as the average trial. The signal is
+modest and stable. It supports prioritising feasibility reviews, not decisions about individual
+trials.
 
-## Data Limitations & Leakage Prevention
+---
 
-ClinicalTrials.gov API v2 returns the **current** version of each record, not the version from
-registration day. A feasibility spike (`scripts/spike_version_history.py`, API 2.0.5, sample of
-300 Phase II/III trials started 2012-2014) showed:
+## Contents
 
-| Check | Result |
+1. [Business problem](#business-problem)
+2. [Data and cohort](#data-and-cohort)
+3. [Leakage prevention](#leakage-prevention)
+4. [Methodology](#methodology)
+5. [Results](#results)
+6. [Explainability and ablation](#explainability-and-ablation)
+7. [Limitations](#limitations)
+8. [Reproducing the results](#reproducing-the-results)
+9. [Project structure and tests](#project-structure-and-tests)
+
+## Business problem
+
+Roughly one in five Phase II/III trials is terminated or withdrawn before completion. Each one
+represents lost investment, patients exposed without an informative result, and delayed
+programmes. A sponsor, CRO or portfolio committee that could flag elevated risk **at
+registration** could focus feasibility reviews, site selection or recruitment planning where
+they matter most.
+
+The model answers: *given what is known when a trial is registered, how likely is it to end as
+TERMINATED or WITHDRAWN rather than COMPLETED?* Only fields fixed at registration may be used.
+Anything that changes later (enrollment, sites, dates, results) would make the model look
+better on historical data than it could ever be in use.
+
+## Data and cohort
+
+Source: the public [ClinicalTrials.gov API v2](https://clinicaltrials.gov/data-api/api), snapshot
+of 2026-12-06 (API 2.0.5), downloaded by `ctrp fetch` with pagination, rate limiting, retries and
+an on-disk cache with a manifest (`data/`, not committed).
+
+| Step | Trials |
 |---|---|
-| Documented history endpoint (`/studies/{nct}/history`) | HTTP 404, does not exist |
-| Internal history endpoints (`/api/int/...`) | Not documented, HTTP 403 to normal clients; not used |
-| `primaryCompletionDate` type for completed trials | `ACTUAL` in 235/235: the original plan is overwritten |
-| Enrollment type | `ACTUAL` in 227/235 completed, 48/48 terminated, 17/17 withdrawn |
+| Interventional, Phase II, II/III or III (Phase I/II excluded), started 2005-2020, any status | 70,179 |
+| Started 2005-2018 with a final status (Completed / Terminated / Withdrawn) | 51,507 |
+| **Prospectively registered** (registered no later than 1 month after start) | **34,824** |
 
-Consequences:
+Target: `y_terminated = 1` for TERMINATED or WITHDRAWN, `0` for COMPLETED (20.9% positive).
+Statuses without a known outcome (recruiting, active, suspended, UNKNOWN) are excluded.
 
-- **Delay as a target is not feasible.** The original planned completion date cannot be
-  recovered, so there is no `y_delayed` / combined risk target.
-- **Dropped features:** current `enrollmentInfo.count`, all actual dates, planned duration derived
-  from current dates, and current `locations` (site count / countries). For terminated and
-  withdrawn trials these reflect what happened after registration (withdrawn trials typically
-  have enrollment 0), i.e. they leak the label.
-- **Also excluded:** `overallStatus` (as a feature), `whyStopped`, results, `lastUpdate*` fields.
-- **Kept:** design fields (phase, allocation, masking, intervention model, primary purpose, arms),
-  sponsor class, intervention types, age/sex criteria, therapeutic area (MeSH), outcome counts and
-  eligibility text. These are assumed to change rarely after registration. This assumption cannot
-  be verified without version history and is a known limitation.
-- **Derived MeSH terms:** `mesh_terms` / `mesh_ancestors` come from the API's `derivedSection`,
-  which the server computes from the *current* conditions list. They are assumed to be stable
-  after registration; this cannot be verified without version history.
-- **Point-in-time sponsor history:** sponsor termination rates use only trials that finished
-  before the focal trial's first-submit date.
-- **Evaluation:** time-based split by first-submit date, with a gap between train/validation/test.
+**Why the cohort ends with 2018 starts (right-censoring).** Termination rates by start year are
+stable at 18-20% for 2008-2016, then rise to 29% for 2020. Over the same years the share of
+trials that are still running grows to about 15%. Slow trials that will eventually complete are
+missing from recent years, which inflates the apparent risk.
 
-## Cohort EDA: right-censoring and selection effects
-
-Counts per start year come from `ctrp estimate` (API snapshot of 2026-12-06; Phase II, II/III and
-III interventional trials; 2005-2020 shown for diagnosis).
-
-| Start year | Trials with final status | % Terminated/Withdrawn | % still unfinished | UNKNOWN |
+| Start year | Trials with final status | % Terminated/Withdrawn | % still unfinished | UNKNOWN status |
 |---|---|---|---|---|
-| 2005 | 3373 | 13.4 | 0.3 | 193 |
-| 2008 | 4090 | 18.6 | 0.7 | 371 |
-| 2012 | 3792 | 19.0 | 1.4 | 529 |
-| 2016 | 3369 | 19.9 | 4.5 | 822 |
-| 2018 | 3298 | 24.5 | 9.5 | 865 |
-| 2019 | 3043 | 26.8 | 13.2 | 986 |
-| 2020 | 3313 | 29.0 | 14.7 | 1190 |
+| 2005 | 3,373 | 13.4 | 0.3 | 193 |
+| 2008 | 4,090 | 18.6 | 0.7 | 371 |
+| 2012 | 3,792 | 19.0 | 1.4 | 529 |
+| 2016 | 3,369 | 19.9 | 4.5 | 822 |
+| 2018 | 3,298 | 24.5 | 9.5 | 865 |
+| 2019 | 3,043 | 26.8 | 13.2 | 986 |
+| 2020 | 3,313 | 29.0 | 14.7 | 1,190 |
 
-- **Right-censoring (decision: cohort ends with 2018 starts).** The termination rate is stable at
-  18-20% for 2008-2016 and then climbs to 29% for 2020 starts, in step with the share of trials
-  that are still running (up to ~15%). Slow trials that would eventually complete are not yet in
-  the data, which inflates the apparent risk. Starts after 2018 are therefore excluded. Even for
-  2017-2018 (7-10% unfinished) the positive rate is somewhat inflated, so the test-period base
-  rate will be higher than in training; this is reported rather than corrected.
-- **2005-2006 starts.** The rate (13-17%) is lower than in later years and only 40 Withdrawn
-  trials exist for 2005 versus ~180 for 2012. Registration of withdrawn trials was probably
-  less complete early on, so labels from these years may under-count risk. Treated as a known
-  data-quality limitation; the training window may be shortened in a sensitivity analysis.
-- **UNKNOWN status is excluded.** These trials (status not verified for >2 years; 500-1200 per
-  start year) have no known outcome. If they were stopped silently more often than completed,
-  the termination rate is under-estimated; if the opposite, over-estimated. The direction of
-  this selection bias cannot be determined from the public data.
-
-## Registration timing (prospective registrations only)
-
-`first_submit_date` of the downloaded trials reaches 2026 although all starts are before 2019:
-51.7% of trials were registered after their start date. Termination rate by registration timing
-(start 2005-2018, 51,507 trials with a final status):
+**Why only prospective registrations.** 51.7% of trials were registered after they started. The
+later a trial is registered, the less likely it is to be terminated: 7.8% for registrations more
+than 5 years after the start, against 16.9% in the same month. A trial registered years later is
+usually already finished, so its record reveals the outcome. Excluding these trials keeps the
+cohort to the realistic prediction scenario.
 
 | Registered relative to start | Trials | % Terminated/Withdrawn |
 |---|---|---|
@@ -88,226 +89,282 @@ III interventional trials; 2005-2020 shown for diagnosis).
 | 1-12 months before | 15,635 | 23.1 |
 | same month | 17,303 | 16.9 |
 | 1-6 months after | 8,027 | 17.2 |
-| 6-12 months after | 2,788 | 15.2 |
 | 1-2 years after | 2,638 | 11.6 |
-| 2-5 years after | 2,609 | 8.9 |
 | > 5 years after | 705 | 7.8 |
 
-Consequences and decisions:
+## Leakage prevention
 
-- **Retrospective registrations are excluded** (`first_submit_date <= start_date + 1 month`,
-  `cohort.max_registration_lag_months`). A trial registered years after its start is mostly
-  finished by then, so its record already reveals the outcome and it is not a realistic
-  prediction scenario. This removes 16,683 trials; **34,824 remain** (20.9% positive:
-  27,542 Completed, 5,541 Terminated, 1,741 Withdrawn).
-- **The time-based split uses `first_submit_date`**, the moment a prediction would actually be
-  made, not the start date.
-- **No feature may be derived from the current `start_date`** (e.g. registration lag, planned
-  duration). For Withdrawn trials the start date is only a plan that never happened, and the
-  >12-months-before group (41% positive) is largely such trials, so such a feature would encode
-  the label. `start_date` is used for cohort selection only.
-- **Residual risk:** the selection rule itself uses the current start date, which for a few
-  trials may have been edited after registration. This cannot be checked without version history.
+The API returns the **current** version of every record, not the version from registration day.
+A feasibility spike (`scripts/spike_version_history.py`) showed that the documented API has no
+version-history endpoint (HTTP 404). In completed trials the planned primary completion date has
+been overwritten with the actual one (235 of 235 in a sample), and so has enrollment (227 of 235).
+Most leakage decisions follow from this.
 
-## Time-based split
+| Risk | Decision |
+|---|---|
+| Enrollment, sites/countries, completion dates, `whyStopped`, results and last-update fields change after registration (withdrawn trials have enrollment 0) | Never parsed (`FORBIDDEN_API_FIELDS`); a test checks that their values never reach the output |
+| A delay target needs the original planned completion date, which has been overwritten | Delay target dropped; only `y_terminated` |
+| Retrospective registrations | Excluded from the cohort (see above) |
+| The current `start_date` of withdrawn trials is a plan that never happened (registrations > 12 months before start: 41% positive) | No feature derived from `start_date`; it is used for cohort selection only |
+| `is_fda_regulated_*` fields were added in 2017; on older records their presence signals a later update | Excluded |
+| **Outcome-measure counts**: lists are extended when results are posted, mostly by completed trials | Excluded after an audit (round 2, see below) |
+| Sponsor track record could include outcomes not yet known at registration | Point-in-time: another trial counts only if it was registered **and** resolved before the focal trial's registration date (outcome date rounded to the end of its month) |
+| Registration year and other dates encode trend and censoring, not risk | No date features |
+| Encoders and TF-IDF vocabulary could see future text | Every fitted step lives in one sklearn `Pipeline` fitted on training rows only |
+| Selection decisions could peek at the test period | `split_table` only returns the test period with `include_test=True`; `ctrp final` refuses to evaluate it again without `--force --reason` and archives each round |
 
-The split key is `first_submit_date` (configured in `split` in `configs/default.yaml`):
+Enforcement is in code, not only in this document:
 
-| Set | Registered | Trials | Positive | Rate |
+- `src/ctrp/features/registry.py` holds a whitelist and a forbidden list. Building a feature
+  table with an unregistered or forbidden column raises `LeakageError`.
+- `tests/test_leakage.py` includes a **future-invariance test**. It rewrites every outcome and
+  every trial registered after a cutoff, and adds new future trials. The features of every
+  earlier trial must stay bit-for-bit identical (checked for three cutoffs). A control test
+  confirms that changing past outcomes does change them.
+- Tests check that TF-IDF and one-hot encoders never learn tokens or categories that appear only
+  in later data, and that corrupting every test-period row changes nothing in model selection,
+  CV or validation results.
+
+## Methodology
+
+**Time-based split on the registration date** (`first_submit_date`), with one-year embargo gaps.
+Outcomes of trials registered shortly before a period are often not yet known within it.
+
+| Set | Registered | Trials | Positive rate | Use |
 |---|---|---|---|---|
-| Train | 2005-2013 | 21,492 | 4,339 | 20.2% |
-| *gap* | 2014 | 2,757 | - | - |
-| Validation | 2015 | 2,879 | 617 | 21.4% |
-| *gap* | 2016 | 2,843 | - | - |
-| Test | 2017-2019 | 4,746 | 1,082 | 22.8% |
+| Train | 2005-2013 | 21,492 | 20.2% | Fitting; expanding-window CV (validation years 2011, 2012, 2013, each after a 1-year gap) for all model selection |
+| *gap* | 2014 | 2,757 | | |
+| Validation | 2015 | 2,879 | 21.4% | Calibration; reporting |
+| *gap* | 2016 | 2,843 | | |
+| Test | 2017-2019 | 4,746 | 22.8% | Final evaluation only |
 
-107 trials registered before 2005 are not used.
+The median time from registration to final outcome is 2.2-2.7 years (90th percentile 5.5-7
+years). The 3-year distance between training and test removes most, but not all, of the
+"labels from the future" effect, because all labels come from the 2026 snapshot.
 
-**Limitation of the gaps.** In a real deployment a model trained at time *t* only knows outcomes
-resolved before *t*. Here every label is taken from the 2026 snapshot. The median time from
-registration to the final outcome is 2.2-2.7 years (90th percentile 5.5-7 years), so the 3-year
-distance between the end of training and the start of the test period removes most, but not all,
-of this "labels from the future" effect: the slowest training trials resolved after 2017.
-The rise of the base rate from 20.2% (train) to 22.8% (test) is mainly the right-censoring
-effect described above and is reported, not corrected.
+**Features** (7 categorical, 61 numeric, plus eligibility text):
 
-## Features
+| Group | Count | Examples |
+|---|---|---|
+| Design | 7 categorical | phase, allocation, intervention model, masking, primary purpose, sponsor class, sex |
+| Design and population | 14 | arms, interventions, collaborators, placebo/active comparator arm, DMC, age limits |
+| Intervention types | 11 | multi-hot: drug, biological, device, behavioural, ... |
+| Therapeutic area | 17 | 15 top-level MeSH disease categories, none, count |
+| Eligibility statistics | 16 | inclusion/exclusion item counts, length, flags (ECOG, biomarker, prior therapy, lab thresholds, pregnancy, ...) |
+| Eligibility semantics | 50 | TF-IDF (1-2 grams) + truncated SVD, fitted on training data only |
+| Sponsor track record | 3 | prior resolved trials, prior terminated trials, smoothed termination rate (point-in-time) |
 
-All features are built by `ctrp build` and validated against a whitelist
-(`src/ctrp/features/registry.py`); any forbidden or unregistered column raises `LeakageError`.
+**Models.** The prior (base rate) is the reference. Two families are tuned on the
+expanding-window CV:
+- logistic regression: median imputation with missing-value indicators, `log1p`,
+  standardisation, `C` grid;
+- LightGBM: 20 random configurations; TF-IDF/SVD is fitted once per fold, and this is verified to
+  give results identical to the full pipeline.
 
-| Group | Module | Count | Examples |
-|---|---|---|---|
-| Categorical | `structured.py` | 7 | phase, allocation, masking, sponsor class, sex |
-| Design and population | `structured.py` | 16 | number of arms/outcomes, placebo arm, DMC, age limits |
-| Intervention types | `structured.py` | 11 | multi-hot: drug, biological, device, ... |
-| Therapeutic area | `structured.py` | 17 | 15 top-level MeSH disease categories, none, count |
-| Eligibility statistics | `text.py` | 16 | number of inclusion/exclusion items, length, keyword flags (ECOG, biomarker, prior therapy, lab thresholds, pregnancy, ...) |
-| Eligibility semantics | `text.py` | 50 | TF-IDF (1-2 grams) + truncated SVD, fitted on training data only |
-| Sponsor track record | `historical.py` | 3 | prior resolved trials, prior terminated, smoothed termination rate |
+A rule fixed before any test evaluation picks the family with the higher mean CV PR-AUC.
+Calibration (none / sigmoid / isotonic) is compared **out-of-fold** with 5-fold CV inside the
+validation period. Scoring a calibrator on the rows it was fitted on would always favour
+isotonic. A more complex method must lower the Brier score by more than 0.0005.
 
-Decisions:
+**Metrics:** ROC-AUC, PR-AUC (the primary metric at a ~21% base rate), Brier score, ECE,
+calibration slope, and precision among the 10% highest-risk trials. All carry 95% percentile
+bootstrap confidence intervals.
 
-- **Point-in-time sponsor history.** Another trial counts for a focal trial only if it was
-  registered **and** its outcome was known before the focal trial's `first_submit_date`. The
-  outcome date is the completion date rounded to the end of its month (or the last update for
-  withdrawn trials) and comes from a separate table that is never used as a feature. The
-  smoothing prior is the global termination rate, computed with the same point-in-time rule.
-- **No "number of prior trials" feature.** The history universe contains only trials that
-  later reached a final status, so such a count would depend on future outcomes.
-- **History universe is left-truncated:** only downloaded trials (Phase II/III, start
-  2005-2018) count, so sponsor history is thin in the early years.
-- **`is_fda_regulated_*` excluded.** These fields were introduced in 2017 (79% missing). Their
-  presence on older trials signals a post-registration record update.
-- **No date features** (registration year, start date): they encode the time trend and
-  right-censoring rather than trial risk.
-- **Leakage check on real data:** the strongest single feature on the training period
-  (`sponsor_term_rate_smoothed`) has a ROC-AUC of 0.58; no single feature is suspiciously
-  predictive.
+## Results
 
-## Baseline results (validation period, test set untouched)
-
-`ctrp baseline --snapshot-date 2026-12-06`. The logistic regression pipeline (median imputation
-with missing-value indicators, `log1p`, standardisation, one-hot encoding, TF-IDF + SVD) is a
-single sklearn `Pipeline` refitted inside every fold. `C` was chosen by mean PR-AUC over the
-expanding-window folds; all values from 0.001 to 1 performed almost identically.
-
-Expanding-window CV on the training period (validation years 2011, 2012, 2013; one-year gap):
+### Model selection (final feature set, CV on train, mean ± sd over 3 folds)
 
 | Model | ROC-AUC | PR-AUC | Brier |
 |---|---|---|---|
-| Prior (base rate) | 0.500 | 0.204 ± 0.011 | 0.163 ± 0.007 |
-| Logistic regression (C=0.003) | 0.648 ± 0.005 | 0.320 ± 0.019 | 0.155 ± 0.006 |
+| Prior | 0.500 | 0.204 ± 0.011 | 0.163 |
+| **Logistic regression (C = 0.01)** | 0.640 ± 0.004 | **0.306 ± 0.022** | 0.1564 |
+| LightGBM (best of 20) | 0.643 ± 0.002 | 0.302 ± 0.021 | 0.1561 |
 
-Validation period (registered in 2015, n = 2,879, base rate 21.4%), 95% bootstrap CI:
+The rule selected logistic regression. LightGBM was marginally better on the validation year
+(ROC-AUC 0.664 vs 0.651), but the differences are well within the uncertainty. With a weak signal
+and about 21k training trials, the simpler and more transparent model is the defensible choice.
+LightGBM was never evaluated on the test set.
 
-| Model | ROC-AUC | PR-AUC | Brier | ECE | Calibration slope | Precision @ top 10% |
+### Calibration (validation 2015, out-of-fold)
+
+| Method | Brier | ECE | Calibration slope | ROC-AUC |
+|---|---|---|---|---|
+| None | 0.1615 | 0.020 | 0.94 | 0.651 |
+| Sigmoid | 0.1614 | 0.023 | 0.99 | 0.651 |
+| **Isotonic (selected)** | 0.1608 | 0.011 | 0.80 | 0.642 |
+
+### Test
+
+| Model (round 2) | ROC-AUC | PR-AUC | Brier | ECE | Slope | Precision @ 10% |
 |---|---|---|---|---|---|---|
-| Prior | 0.500 | 0.214 [0.200-0.229] | 0.1685 | 0.012 | - | 0.233 |
-| Logistic regression | 0.660 [0.636-0.683] | 0.322 [0.293-0.358] | 0.1601 | 0.018 | 1.00 | 0.372 |
-
-The 10% of trials ranked riskiest are terminated or withdrawn 1.7 times as often as the average
-trial (37% vs 21%). The model is well calibrated out of the box (slope 1.00, ECE 0.018).
-
-## Final model and one-time test evaluation
-
-`ctrp final --snapshot-date 2026-12-06`. Every choice was fixed before the test period was read:
-model family and hyperparameters by mean CV PR-AUC on the training folds, the calibration
-method on the validation period. The CLI refuses to run a second time without `--force`.
-
-**Model selection (expanding-window CV on train, mean ± sd over 3 folds):**
-
-| Model | ROC-AUC | PR-AUC | Brier |
-|---|---|---|---|
-| Logistic regression (C=0.003) | 0.648 ± 0.006 | **0.320 ± 0.023** | 0.1550 |
-| LightGBM (best of 20 random configurations) | 0.653 ± 0.009 | 0.314 ± 0.038 | 0.1548 |
-
-The pre-registered rule (highest mean CV PR-AUC) selected **logistic regression**. LightGBM
-scored slightly higher on the validation year (ROC-AUC 0.670 vs 0.660, PR-AUC 0.329 vs 0.322),
-but it was less stable across folds and the difference lies well inside the uncertainty. With a
-weak signal and ~21k training trials, the simpler model is the defensible choice. LightGBM was
-not evaluated on the test set, so the test result is not a best-of-two pick.
-
-**Calibration (validation period, scored out-of-fold with 5-fold CV inside 2015):**
-
-| Method | Brier | ECE | Calibration slope | PR-AUC |
-|---|---|---|---|---|
-| None | 0.1601 | 0.018 | 1.00 | 0.322 |
-| Sigmoid (Platt) | 0.1601 | 0.018 | 0.99 | 0.321 |
-| Isotonic | 0.1604 | 0.010 | 0.81 | 0.309 |
-
-No method improved the Brier score, so **no recalibration** is applied. Isotonic lowered ECE but
-made predictions over-confident (slope 0.81) and lost ranking quality. Scoring out-of-fold matters:
-fitted and scored on the same rows, isotonic regression would always look best.
-
-**Test period (registered 2017-2019, n = 4,746, base rate 22.8%), 95% bootstrap CI:**
-
-| Model | ROC-AUC | PR-AUC | Brier | Precision @ top 10% |
-|---|---|---|---|---|
-| Prior (base rate) | 0.500 | 0.228 [0.217-0.240] | 0.1767 | 0.246 |
-| **Logistic regression** | **0.620 [0.599-0.639]** | **0.318 [0.292-0.344]** | **0.1712** | **0.379** |
+| Prior | 0.500 | 0.228 | 0.1767 | 0.026 | - | 0.246 |
+| **Final: logistic regression + isotonic** | **0.607** [0.586-0.625] | **0.291** [0.271-0.312] | 0.1729 | 0.032 | 0.52 | 0.352 |
+| Same model without calibration (diagnostic, not selected) | 0.612 [0.592-0.631] | 0.314 [0.289-0.343] | 0.1717 | 0.027 | 0.71 | 0.356 |
 
 ![ROC curve](assets/roc_test.png) ![Precision-recall curve](assets/pr_test.png)
+
 ![Calibration](assets/calibration_test.png)
 
 **Reading the test result:**
 
-- **Useful but modest signal.** The 10% of trials ranked riskiest are terminated or withdrawn
-  1.7 times as often as the average trial (37.9% vs 22.8%), and PR-AUC is 1.4 times the base
-  rate. That supports risk-based prioritisation (e.g. closer feasibility review), not decisions
-  about individual trials.
-- **Discrimination dropped from validation to test** (ROC-AUC 0.660 to 0.620). Part of this
-  is expected drift over 2-4 years. Part is the right-censoring shift: test-period trials still
-  running in 2026 are missing, which changes the case mix.
-- **Systematic under-prediction on the test set.** The mean prediction is 20.3% against an
-  observed 22.8%, almost every calibration bin lies above the diagonal, and the calibration slope
-  is 0.76. The model learned the training base rate (20.2%), while the test base rate is higher
-  (largely the censoring effect). In production this calls for periodic recalibration on the
-  most recent resolved trials. This was diagnosed after the test evaluation and deliberately
-  **not** corrected on the test set.
+- **Discrimination is modest and lower than in validation** (0.651 to 0.612 before
+  calibration). The test trials are 2-4 years later, and right-censoring changes the case mix of
+  2017-2018 registrations.
+- **The pre-registered calibration rule picked isotonic, and it hurt on the test set.** Isotonic
+  regression maps scores onto about a dozen steps (visible in the ROC curve). The resulting ties
+  cost ranking quality, and with 2,879 validation trials the steps are noisy (slope 0.52 on test,
+  over-confident). The warning sign was already visible on validation: ECE improved, but the slope
+  fell to 0.80 and ROC-AUC dropped. In hindsight the rule should also have constrained the slope,
+  or preferred sigmoid for a validation set of this size. The selected model is reported as
+  chosen. The uncalibrated row is a diagnostic, not a replacement picked on the test set.
+- **Under-prediction:** the model learned the training base rate (20.2%), while the test base
+  rate is 22.8%. In production this calls for periodic recalibration on recently resolved trials.
 
-## Explainability (validation period; the test set is not reused)
+### Repeated test evaluation
 
-`ctrp explain --snapshot-date 2026-12-06`. SHAP values are computed exactly, without the `shap`
-package: for the logistic regression `phi = beta * (z - mean_train(z))` on the transformed
-features (what `shap.LinearExplainer` computes), for LightGBM its built-in TreeSHAP. Tests check
-local accuracy (base value + sum of SHAP values = logit of the prediction). Attributions of
-one-hot levels, missing-value indicators and the 50 text components are summed per original
-feature, which is valid because SHAP values are additive.
+| | Round 1 | Round 2 (final) |
+|---|---|---|
+| Features | 7 categorical + 63 numeric + eligibility text, incl. `n_primary_outcomes`, `n_secondary_outcomes` | 7 categorical + 61 numeric + eligibility text (outcome counts removed) |
+| Selected model | logistic regression, C = 0.003, no calibration | logistic regression, C = 0.01, isotonic |
+| Test ROC-AUC | 0.620 [0.599-0.639] | 0.607 [0.586-0.625] |
+| Test PR-AUC | 0.318 [0.292-0.344] | 0.291 [0.271-0.312] |
+| Precision @ top 10% | 0.379 | 0.352 |
+
+**Why round 2 exists.** After round 1, the SHAP analysis ranked the number of secondary outcomes
+second (more outcomes, lower risk). An audit on the training period, using the results
+submission date as a diagnostic only, found the following:
+- Trials that later posted results list twice as many secondary outcomes (7.2 vs 3.5).
+- Results are posted by 59% of completed trials but only 44% of terminated/withdrawn trials.
+- Among trials **without** posted results, whose outcome lists were not touched at results
+  submission, the feature has almost no signal (ROC-AUC 0.518, against 0.572 among trials with
+  results).
+
+The outcome list of the current record is very likely extended when results are posted. That is
+the same kind of leak as enrollment. Removing it was decided because of this audit, not because
+of the test score, and `ctrp final --force --reason ...` archived round 1 and recorded the reason
+in the round-2 report.
+
+**Reading the difference.** Without calibration the round-2 model scores 0.612 on test, so
+removing the outcome counts cost about 0.008 ROC-AUC. That matches the CV estimate of 0.009 and
+is the price of not using a leaking feature. The remaining 0.005 comes from the isotonic
+calibration choice. (Round 1 was also run a second time to regenerate its figures; all choices
+were fixed and the outputs were verified identical.)
+
+## Explainability and ablation
+
+SHAP values are computed exactly, without the `shap` package:
+- for the logistic regression, `phi = beta * (z - mean_train(z))` on the transformed features,
+  which is what `shap.LinearExplainer` computes;
+- for LightGBM, its built-in TreeSHAP.
+
+Tests check local accuracy (base value + sum of SHAP values = logit of the prediction).
+One-hot levels, missing-value indicators and the 50 text components are summed per original
+feature, which is valid because SHAP values are additive. Explanations use the validation
+period, not the test set.
 
 ![Feature importance](assets/shap_importance_logreg.png)
 ![Coefficients](assets/coefficients_logreg.png)
 
-- **Most influential:** eligibility text (LSA components together), number of secondary outcomes,
-  the sponsor's point-in-time track record, sponsor class, number of arms and phase.
-- **Directions that make sense in the domain:** academic and other non-industry sponsors
-  (`sponsor_class_OTHER`) and sponsors with more past terminations carry more risk; Phase III,
-  healthy-volunteer and infectious-disease trials carry less.
-- **Caveats:** coefficients of correlated one-hot features (e.g. `allocation_RANDOMIZED` vs
-  `allocation_NA`, which overlaps with single-group designs) should not be read in isolation.
-  The attributions describe the model, not causal effects.
-- **Exploratory comparison with LightGBM (not the final model):** the importance rankings agree
-  (Spearman 0.73). Eligibility text and secondary outcomes rank first and second in both models.
+- **Most influential:** eligibility text (LSA components together), the sponsor's point-in-time
+  track record (prior terminated and prior resolved trials), sponsor class, allocation, phase
+  and number of arms.
+- **Directions that make sense in the domain:** non-industry sponsors (`sponsor_class_OTHER`) and
+  sponsors with more past terminations carry more risk. Experienced sponsors (more resolved trials),
+  Phase III and multi-arm trials carry less.
+- Coefficients of correlated one-hot levels (e.g. `allocation_RANDOMIZED` vs `allocation_NA`,
+  which overlaps with single-group designs) should not be read in isolation. Attributions
+  describe the model, not causal effects.
+- **Exploratory comparison with LightGBM** (not the final model): the importance rankings agree
+  (Spearman 0.69), and eligibility text ranks first in both.
 
-## Ablation (expanding-window CV on the training period only)
-
-`ctrp ablation --snapshot-date 2026-12-06`. Each variant is refitted on every fold. The delta is
-relative to the full model, with a 95% paired bootstrap CI over the pooled out-of-fold
-predictions (8,338 trials).
+**Ablation** (logistic regression, expanding-window CV on train only; paired bootstrap 95% CI
+over 8,338 pooled out-of-fold predictions):
 
 | Variant | Features dropped | ROC-AUC | PR-AUC | Δ ROC-AUC [95% CI] | Δ PR-AUC [95% CI] |
 |---|---|---|---|---|---|
-| Full model | 0 | 0.648 | 0.320 | - | - |
-| No eligibility text (stats + LSA) | 17 | 0.643 | 0.316 | -0.006 [-0.014, 0.002] | -0.005 [-0.015, 0.005] |
-| No text LSA (TF-IDF/SVD) | 1 | 0.644 | 0.313 | -0.004 [-0.011, 0.003] | -0.008 [-0.017, 0.001] |
-| No text statistics | 16 | 0.649 | 0.320 | +0.000 [-0.002, 0.003] | +0.001 [-0.003, 0.005] |
-| No sponsor history | 3 | 0.644 | 0.310 | -0.004 [-0.008, 0.001] | **-0.009 [-0.016, -0.003]** |
-| No outcome counts | 2 | 0.639 | 0.306 | **-0.009 [-0.014, -0.004]** | **-0.014 [-0.020, -0.007]** |
-| Eligibility text only | 54 | 0.606 | 0.271 | **-0.042 [-0.053, -0.031]** | **-0.048 [-0.064, -0.035]** |
+| Full model | 0 | 0.640 | 0.306 | - | - |
+| No eligibility text (statistics + LSA) | 17 | 0.636 | 0.301 | -0.004 [-0.012, 0.005] | -0.006 [-0.016, 0.005] |
+| No text LSA (TF-IDF/SVD) | 1 | 0.637 | 0.298 | -0.003 [-0.010, 0.005] | -0.008 [-0.018, 0.001] |
+| No text statistics | 16 | 0.640 | 0.307 | +0.001 [-0.002, 0.004] | +0.001 [-0.004, 0.005] |
+| No sponsor history | 3 | 0.634 | 0.295 | **-0.005 [-0.009, -0.000]** | **-0.010 [-0.017, -0.004]** |
+| Eligibility text only | 52 | 0.605 | 0.271 | **-0.034 [-0.045, -0.024]** | **-0.036 [-0.049, -0.023]** |
 
-- **The eligibility text carries signal but adds little on top of the structured features.**
-  On its own the text reaches ROC-AUC 0.606. Removing it costs only 0.006, which is not
-  significant: most of its information overlaps with structured fields (phase, disease area,
-  design). The hand-crafted text statistics add nothing beyond the LSA components. A high SHAP
-  importance (text is first) and a low incremental value are not a contradiction: SHAP shows how
-  much the fitted model uses a feature, ablation shows what is lost when it is unavailable.
-- **The point-in-time sponsor history adds significant PR-AUC** (+0.009).
+- **The eligibility text carries signal but adds little beyond the structured fields.** On its
+  own it reaches ROC-AUC 0.605. Removing it costs about 0.004, which is not significant, because
+  its information largely overlaps with phase, disease area and design. The hand-crafted text
+  statistics add nothing beyond the LSA components.
+- High SHAP importance and low incremental value are not a contradiction. SHAP shows how much
+  the fitted model uses a feature; ablation shows what is lost when it is unavailable.
+- **The point-in-time sponsor history is the most valuable engineered feature group**
+  (significant on both metrics).
 
-## Suspected leakage: outcome counts
+## Limitations
 
-`n_secondary_outcomes` is the second most important feature (more secondary outcomes means lower
-risk) and the only feature group whose removal costs significant ROC-AUC. A diagnostic on the
-training period (using the results submission date from the status module, analysis only)
-suggests that part of this signal is post-registration information:
+- **No version history.** Fields kept as "fixed at registration" (design, eligibility text, MeSH
+  terms derived from the current conditions list) can still have been amended later. This cannot
+  be verified with the public API.
+- **Labels from one snapshot.** All outcomes come from the 2026 snapshot. The embargo gaps reduce,
+  but do not eliminate, the use of outcomes that were unknown at the time of the simulated
+  deployment.
+- **Selection effects.** Right-censoring still inflates the 2017-2018 base rate. Withdrawn trials
+  appear to be under-registered in 2005-2006. Excluding trials with UNKNOWN status (500-1,200 per
+  year) may bias the termination rate in either direction.
+- **History universe.** Sponsor history only uses downloaded trials (Phase II/III, start
+  2005-2018), so it is thin in the early years and ignores other phases.
+- **Repeated test use.** The test set was evaluated twice (declared above). Round 2 should be
+  read as a slightly optimistic estimate.
+- **Modest signal.** ROC-AUC around 0.61 on the test set is useful for prioritisation, not for
+  decisions about individual trials. Termination often has causes (funding, strategy, safety
+  findings) that are invisible at registration.
 
-- Trials that later posted results list twice as many secondary outcomes (7.2 vs 3.5), and
-  results are posted by 59% of completed but only 44% of terminated/withdrawn trials.
-- Among trials **without** posted results, whose outcome lists were not touched at results
-  submission, `n_secondary_outcomes` has almost no signal (ROC-AUC 0.518). Among trials with
-  results it has more (0.572).
+## Reproducing the results
 
-The current record's outcome list is probably extended or restructured when results are posted,
-which mostly happens for completed trials. That is a label leak of the same kind as enrollment.
-It is not conclusive: well-run (often industry) trials may both register more outcomes and
-post results. The features were kept in the reported model because this was found after the
-one-time test evaluation.
+Requires Python 3.11+ (developed on 3.12).
+
+```bash
+uv venv --python 3.12 && uv pip install -e ".[dev]"
+# or: python3.12 -m venv .venv && source .venv/bin/activate && pip install -e ".[dev]"
+
+ctrp estimate                                   # record counts per start year (no bulk download)
+ctrp fetch --snapshot-date 2026-12-06           # ~52 API pages, ~450 MB cache in data/raw
+ctrp build --snapshot-date 2026-12-06           # cohort + feature table -> data/processed
+ctrp baseline --snapshot-date 2026-12-06        # prior + logistic regression (CV + validation)
+ctrp final --snapshot-date 2026-12-06           # tuning, calibration, one-time test, figures
+ctrp explain --snapshot-date 2026-12-06         # SHAP on validation
+ctrp ablation --snapshot-date 2026-12-06        # feature-group ablation on train CV
+ctrp plots --snapshot-date 2026-12-06           # redraw figures from saved test predictions
+```
+
+The API serves current data, so a new snapshot gives slightly different numbers. The snapshot
+date is part of every cache path and file name. All settings (cohort window, split boundaries,
+grids, seeds) are in `configs/default.yaml`.
+
+## Project structure and tests
+
+```
+configs/default.yaml        cohort, target, split, features, modelling and API settings
+scripts/                    Step 0 feasibility spike (version history)
+src/ctrp/
+  data/                     API client (pagination, rate limit, retries), cache, parser, estimates
+  labeling/                 cohort selection and target
+  features/                 structured, eligibility text, point-in-time sponsor history,
+                            registry (whitelist / forbidden list), preprocessing
+  modeling/                 time split, pipelines, tuning, calibration, metrics, final
+                            evaluation, explainability, ablation, figures
+  cli.py                    `ctrp` command line
+tests/                      230 tests, no network access (HTTP mocked with respx)
+assets/                     figures used in this README
+```
+
+The test suite covers:
+- API client: pagination, `totalCount` check, 429/5xx retries with `Retry-After`, cache resume
+  and corruption;
+- parsing: partial dates, missing modules, forbidden fields;
+- cohort and target;
+- leakage: registry, future invariance, fit-on-train-only, holdout invariance;
+- point-in-time history;
+- metrics and calibration (including the honesty of out-of-fold isotonic scoring);
+- SHAP local accuracy;
+- the CLI end to end on synthetic data.
+
+GitHub Actions runs `ruff check`, `ruff format --check` and `pytest` on Python 3.11 and 3.12.

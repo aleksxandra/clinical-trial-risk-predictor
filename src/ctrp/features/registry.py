@@ -38,6 +38,10 @@ FORBIDDEN_FEATURES: frozenset[str] = frozenset(
         # fields added to records after 2017: presence reveals post-registration updates
         "is_fda_regulated_drug",
         "is_fda_regulated_device",
+        # outcome-measure counts: the current outcome list is often extended at results
+        # posting, which mostly completed trials do (leakage audit, README "Outcome counts")
+        "n_primary_outcomes",
+        "n_secondary_outcomes",
         # outcome timing of other trials (history computation only)
         *LABEL_TIMING_COLUMNS,
         "available",

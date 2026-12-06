@@ -89,5 +89,17 @@ def test_cli_final_writes_report_and_figures_and_refuses_second_run(table, tmp_p
 
     second = runner.invoke(app, args)
     assert second.exit_code == 1 and "already used" in second.output
-    assert runner.invoke(app, [*args, "--force"]).exit_code == 0
+    no_reason = runner.invoke(app, [*args, "--force"])
+    assert no_reason.exit_code == 1 and "requires --reason" in no_reason.output
     assert np.isfinite(report["test"]["final"]["brier"])
+    assert report["evaluation_round"] == 1 and report["previous_rounds"] == []
+
+    rerun = runner.invoke(app, [*args, "--force", "--reason", "leakage audit"])
+    assert rerun.exit_code == 0, rerun.output
+    models = tmp_path / "models"
+    new = json.loads((models / "final_2026-01-01.json").read_text())
+    archived = json.loads((models / "final_2026-01-01.round1.json").read_text())
+    assert archived == report
+    assert new["evaluation_round"] == 2 and new["reason"] == "leakage audit"
+    assert new["previous_rounds"][0]["round"] == 1
+    assert new["previous_rounds"][0]["test_final"] == report["test"]["final"]
