@@ -368,3 +368,7 @@ The test suite covers:
 - the CLI end to end on synthetic data.
 
 GitHub Actions runs `ruff check`, `ruff format --check` and `pytest` on Python 3.11 and 3.12.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Data: ClinicalTrials.gov, a public resource of the U.S. National Library of Medicine.

@@ -7,6 +7,7 @@ name = "clinical-trial-risk-predictor"
 version = "0.1.0"
 description = "Predict termination/delay risk of Phase II/III clinical trials using only information available at registration."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27",
